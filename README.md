@@ -4,6 +4,14 @@
 
 TLS WebUI FYP prepares **Abaqus input files for transmission towers and overhead lines**. Build a tower or a multi-span line, inspect the geometry, and assign wind loads or ground motions to the same model. The interface runs locally in a browser or a Windows desktop window.
 
+## Project status and feedback
+
+Development of TLS WebUI began in **2025**. This repository contains the **FYP preview edition**. The latest version, **V5**, is still private. We plan to release it publicly when it is ready.
+
+After trying the FYP edition, please share your experience in [GitHub Issues](https://github.com/JIAN92/TLS-WebUI-FYP/issues). Tell us what you were modeling, where you ran into difficulties, or which feature would help you most. Your feedback will guide future improvements.
+
+If TLS WebUI helps with your work, please **star this repository** or share it with colleagues and students working on transmission tower–line systems.
+
 ![Three lattice towers and four spans with conductors, ground wires and support symbols in the English WebUI](docs/screenshots/en/system.png)
 
 *Three towers, four 400 m spans. The enhanced view compresses the spans for inspection. Switch to physical scale to compare dimensions.*
