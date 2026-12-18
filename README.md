@@ -1,25 +1,31 @@
 # TLS WebUI FYP
 
-**Finite element model preparation for transmission tower–line systems**
+**English** · [简体中文](README.zh-CN.md) · [Illustrated guide](docs/features.md) · [Python examples](demo.py)
 
-[简体中文](README.zh-CN.md) · [Two-span example](demo.py) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+TLS WebUI FYP prepares **Abaqus input files for transmission towers and overhead lines**. Build a tower or a multi-span line, inspect the geometry, and assign wind loads or ground motions to the same model. The interface runs locally in a browser or a Windows desktop window.
 
-TLS WebUI FYP is a local application for preparing Abaqus input files (`.inp`) for transmission towers and overhead lines. It brings tower geometry, span lengths, conductor properties, boundary conditions, and loading histories into one project. The interface supports Simplified Chinese, Traditional Chinese, and English.
+![Three lattice towers and four spans with conductors, ground wires and support symbols in the English WebUI](docs/screenshots/en/system.png)
 
-For example, a researcher can keep the same tower model, change the lengths of the adjacent spans, and generate separate input files to investigate how the line configuration affects the tower response. The FYP edition prepares the models and loads. **It does not submit Abaqus jobs or compute the structural response.**
+*Three towers, four 400 m spans. The enhanced view compresses the spans for inspection. Switch to physical scale to compare dimensions.*
 
-## Scope
+## What you can do
 
-| Task | What the application does |
+| Task | Inputs and outputs |
 | --- | --- |
-| Structural modeling | Define materials and sections, arrange towers and spans, specify conductor and ground-wire properties, and preview the geometry. |
-| Wind loading | Set equivalent load points, configure terrain and wind parameters, and convert simulated wind velocities or imported CFD histories into loads. |
-| Seismic excitation | Generate ground motions using response spectrum or power spectral density methods, or import recorded motions. Assign histories to tower supports and directions. |
-| Analysis inputs | Write static, modal, wind-induced vibration, and seismic analysis decks. Keep input files and task logs with the project. |
+| [Model the line](docs/features.md#geometry) | Define materials, sections, tower geometry, attachment points and initial wire tensions. Preview the system and export a static `.inp` file. |
+| [Prepare wind loads](docs/features.md#wind) | Place equivalent load points, account for terrain, and simulate wind velocities or import CFD data. Convert the saved velocities in m/s to force histories in N. |
+| [Assign ground motions](docs/features.md#seismic) | Use a target response spectrum, a power spectral density model or recorded motions. Check support spacing, wave passage and component assignments. |
+| [Export analysis inputs](docs/features.md#export) | Prepare a whole-system modal, wind or seismic input file. Inspect the project files and task logs before transferring the model to the solver. |
 
-## Run from source
+| Tower geometry | Equivalent wind load points |
+| --- | --- |
+| [![Three orthographic projections of a parametric tower](docs/screenshots/en/tower.png)](docs/features.md#geometry) | [![Wind load points on the towers, conductors, ground wires and insulators](docs/screenshots/en/points.png)](docs/features.md#wind) |
 
-Use a writable checkout on Windows and Python 3.12. The following commands run in PowerShell from the repository root. Browser mode uses Python, NumPy, SciPy, and Pillow. Generating the example input files does not require MATLAB or Abaqus.
+**The FYP workflow ends at input generation.** It does not submit solver jobs or compute structural responses. The examples and the browser interface run without MATLAB or Abaqus. Solving a model requires a separate Abaqus installation.
+
+## Start the WebUI
+
+Use **Windows and Python 3.12**. From a writable copy of the repository, open PowerShell in the root directory and run the following commands.
 
 ```powershell
 python --version
@@ -28,39 +34,43 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tls_webui_launcher.py --web
 ```
 
-The launcher opens a browser. Use the address printed in the terminal. The default is `http://127.0.0.2:8781` and the port can change if it is occupied. Keep the service on the local machine. Press `Ctrl+C` in the terminal to stop it.
+The browser opens automatically. The default address is `http://127.0.0.2:8781`. If that port is busy, use the address printed in the terminal. Keep the service on the local machine and press `Ctrl+C` to stop it. The language selector offers English, Simplified Chinese and Traditional Chinese.
 
-1. Create a project and select `tower_ref_liu` as the tower template.
-2. Set the tower and terminal coordinates, review the span and support data, and preview the geometry.
-3. Generate the static input file. For dynamic analysis, configure the wind loads or assign ground motions, then generate the corresponding analysis file.
-4. Inspect the files and logs under `web_projects/`. Run the analysis separately in a suitable Abaqus environment.
+### First project
 
-### Generate a first input file without the GUI
+1. In **Overview**, create `Demo_3T4S`. Under **Line and Tower-Line System**, keep the three default `tower_ref_liu` towers and four spans.
+2. Review the span and boundary parameters. Select **Save Modeling Parameters**, then **Generate Static INP**.
+3. In **Analysis INP generation**, select **Modal Analysis** and **Entire tower-line system**. Request 20 modes and generate the modal input file.
+4. Open **Files and Runtime Logs** to check the task status. The [illustrated guide](docs/features.md) shows the expected file contents and the separate wind and seismic workflows.
+
+### Run the examples without a browser
+
+After installing the base dependencies, run either command from the repository root.
 
 ```powershell
 .\.venv\Scripts\python.exe demo.py
 .\.venv\Scripts\python.exe demo.py --single
 ```
 
-The first command places one tower at the origin with terminals at x = −300 m and +300 m on level ground. The second generates an isolated tower. Each run prints the path to a new `.inp` file under `demo_output/`. These examples exercise the export path. They do not include measured responses or reference solutions.
+The first command builds one tower with a 300 m span on either side. The second builds an isolated tower. Each run prints the path to a new static `.inp` file under `demo_output/`. The WebUI stores projects separately in `web_projects/`.
 
 ### Optional Windows desktop mode
 
-Close browser mode first. Desktop mode also requires the Microsoft Edge WebView2 Runtime.
+Stop the browser service first. Desktop mode also requires the Microsoft Edge WebView2 Runtime.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
 .\.venv\Scripts\python.exe tls_webui_launcher.py
 ```
 
-## Verification and limits
+## Tests and scope
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
-This source distribution is based on FYP build `20261015-fyp-i18n-layout-1`. It includes a reference tower, material and section data, and two examples generated by `demo.py`. It omits the original eight project directories, precomputed results, and packaged executable. The tests cover selected numerical routines, local services, and input generation. Check units, supports, initial tension, load directions, and solver compatibility for each study.
+This source distribution is based on FYP build `20261015-fyp-i18n-layout-1`. It includes the [reference tower](batch_build/tower_types/tower_ref_liu/), [materials and sections](webui/data/library.json), and [tests](tests/). The packaged executable, eight original projects and precomputed results are excluded. The tests check selected numerical routines, local services and file generation. They do not validate structural response predictions.
 
 ## License
 
-The original project code is licensed under the [MIT License](LICENSE). Third-party components retain their own licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for details.
+Original project code is distributed under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the bundled components.
