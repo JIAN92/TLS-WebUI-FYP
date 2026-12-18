@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <link rel="icon" href="data:,">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>输电塔线体系多灾害 INP 生成平台</title>
+  <link rel="stylesheet" href="/styles.css?v=20261015-i18n-layout-1">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-bar">
+      <div class="brand-emblem" aria-hidden="true">
+        <svg viewBox="0 0 48 48" role="img">
+          <path d="M24 4 11 44h26L24 4Z" fill="none" stroke="currentColor" stroke-width="2"/>
+          <path d="M15 20h18M13 29h22M19 12h10M18 20l12 9M30 20 18 29M16 37h16" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </div>
+      <div class="brand-name">
+        <strong>TLS</strong>
+        <span>Structural Systems</span>
+      </div>
+      <div class="brand-divider"></div>
+      <div>
+        <h1>输电塔线体系多灾害 INP 生成平台</h1>
+        <p id="rootDir">正在读取项目根目录...</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <label class="language-control">
+        <span>语言</span>
+        <select id="languageSelect">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁体中文</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label class="theme-control">
+        <span>皮肤</span>
+        <select id="themeSelect">
+          <option value="dark">深色蓝黑</option>
+          <option value="light">浅色科技</option>
+          <option value="white">白色工程</option>
+          <option value="emerald">深色翡翠</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <nav class="module-nav" aria-label="功能模块">
+      <button class="active" data-page-target="projects">工程总览</button>
+      <button data-page-target="database">材料与截面库</button>
+      <button data-page-target="modeling"><span class="nav-mark"></span>线路与塔线体系</button>
+      <div class="sidebar-subnav" data-sidebar-subnav="modeling" aria-label="线路与塔线体系子界面">
+        <button data-model-target="model-project">工程参数</button>
+        <button data-model-target="model-system">塔线布置</button>
+        <button data-model-target="model-wire">跨段与边界参数</button>
+        <button data-model-target="model-tower">输电塔库</button>
+      </div>
+      <button data-page-target="loads"><span class="nav-mark"></span>荷载模块</button>
+      <div class="sidebar-subnav" data-sidebar-subnav="loads" aria-label="荷载模块分类">
+        <div class="sidebar-load-group">
+          <button class="active" data-load-category-target="wind">风场与风荷载模块</button>
+          <div class="sidebar-tertiary-nav" data-sidebar-load-methods="wind" aria-label="风场与风荷载模块导航">
+            <button class="active" data-load-target="load-points">等效荷载点</button>
+            <button data-load-target="load-wind-source">风场输入类型</button>
+            <button data-load-target="load-random">随机风场参数</button>
+            <button data-load-target="load-actions">生成风荷载</button>
+          </div>
+        </div>
+        <div class="sidebar-load-group">
+          <button data-load-category-target="seismic">地震激励模块</button>
+          <div class="sidebar-tertiary-nav" data-sidebar-load-methods="seismic" aria-label="地震激励模块导航" hidden>
+            <button class="active" type="button" role="tab" aria-selected="true" data-seismic-mode-target="response">反应谱法</button>
+            <button type="button" role="tab" aria-selected="false" data-seismic-mode-target="psd">功率谱法</button>
+            <button type="button" role="tab" aria-selected="false" data-seismic-mode-target="imported">真实地震动记录</button>
+          </div>
+        </div>
+      </div>
+      <button data-page-target="analysis">分析 INP 生成</button>
+      <button data-page-target="files">文件与运行日志</button>
+      <div class="sidebar-dashboard" aria-label="工程流程状态">
+        <div class="sidebar-dashboard-head">
+          <span>工程状态</span>
+          <strong id="sidebarProjectState">未选择</strong>
+        </div>
+        <svg class="sidebar-flow-chart" viewBox="0 0 196 72" aria-hidden="true">
+          <path class="flow-track" d="M28 36 H168"></path>
+          <path id="sidebarFlowProgress" class="flow-progress" d="M28 36 H28"></path>
+          <circle id="sidebarStepModel" class="flow-node" cx="28" cy="36" r="8"></circle>
+          <circle id="sidebarStepLoad" class="flow-node" cx="75" cy="36" r="8"></circle>
+          <circle id="sidebarStepAnalysis" class="flow-node" cx="122" cy="36" r="8"></circle>
+          <circle id="sidebarStepResult" class="flow-node" cx="168" cy="36" r="8"></circle>
+        </svg>
+        <div class="sidebar-meter-row">
+          <span>模型</span>
+          <i><b id="sidebarModelBar"></b></i>
+          <strong id="sidebarModelState">待生成</strong>
+        </div>
+        <div class="sidebar-meter-row">
+          <span>荷载</span>
+          <i><b id="sidebarLoadBar"></b></i>
+          <strong id="sidebarLoadState">待生成</strong>
+        </div>
+        <div class="sidebar-meter-row">
+          <span>分析 INP</span>
+          <i><b id="sidebarAnalysisBar"></b></i>
+          <strong id="sidebarAnalysisState">待生成</strong>
+        </div>
+        <div class="sidebar-meter-row">
+          <span>交付文件</span>
+          <i><b id="sidebarResultBar"></b></i>
+          <strong id="sidebarResultState">待输出</strong>
+        </div>
+        <svg class="sidebar-sparkline" viewBox="0 0 196 46" aria-label="任务状态走势">
+          <path class="spark-grid" d="M8 10 H188 M8 24 H188 M8 38 H188"></path>
+          <polyline id="sidebarTaskSparkline" points="8,36 44,36 80,36 116,36 152,36 188,36"></polyline>
+        </svg>
+      </div>
+    </nav>
+
+    <section class="page active" data-page="projects">
+      <div class="dashboard-hero panel">
+        <div class="hero-copy">
+          <span class="hero-kicker">ENGINEERING DIGITAL TWIN · TLS</span>
+          <h2>输电塔线体系多灾害 INP 生成平台</h2>
+          <p>Multi-Hazard INP Generation Workspace for Transmission Tower-Line Systems</p>
+          <div class="hero-flow" aria-label="分析流程">
+            <span><b>01</b>工程总览</span>
+            <span><b>02</b>材料与截面库</span>
+            <span><b>03</b>线路与塔线体系</span>
+            <span><b>04</b>荷载模块</span>
+            <span><b>05</b>分析参数配置</span>
+            <span><b>06</b>INP 校核与导出</span>
+          </div>
+        </div>
+        <aside class="project-summary-card">
+          <h3>工程摘要</h3>
+          <div id="projectDetail" class="detail-empty">尚未选择项目。</div>
+          <p class="project-developer-credit">开发者：宋建 博士，来自毕凯明课题组</p>
+        </aside>
+      </div>
+
+      <div class="metric-strip">
+        <section class="metric-card">
+          <span>静力模型</span>
+          <strong>INP</strong>
+          <p>由建模模块生成</p>
+        </section>
+        <section class="metric-card">
+          <span>多灾害荷载</span>
+          <strong>Wind / Seismic</strong>
+          <p>由荷载模块生成</p>
+        </section>
+        <section class="metric-card">
+          <span>分析输入文件</span>
+          <strong>INP</strong>
+          <p>由分析模块生成</p>
+        </section>
+        <section class="metric-card">
+          <span>交付文件</span>
+          <strong>INP / CSV / JSON</strong>
+          <p>用于校核、下载与异机求解</p>
+        </section>
+      </div>
+
+      <div class="overview-grid">
+        <section class="panel action-panel">
+          <div class="section-title">
+            <div>
+              <h3>新建项目</h3>
+              <p>创建 Web 算例目录，后续建模、荷载、分析任务均写入该目录。</p>
+            </div>
+          </div>
+          <table class="param-table">
+            <tbody>
+              <tr>
+                <th>项目名称</th>
+                <td><input id="projectName" value="mt_3tower_4span_web"></td>
+                <td>用于生成 Web 算例目录。</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="actions">
+            <button id="createProject">新建项目</button>
+          </div>
+        </section>
+
+        <section class="panel project-list-panel">
+          <h3>项目列表</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>项目名称</th>
+                <th>项目编号</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="projectRows"></tbody>
+          </table>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="database">
+      <div class="page-title">
+        <div>
+          <h2>数据库</h2>
+          <p>维护截面、材料和输电塔构件类型，建模参数表从这里读取可选项。</p>
+        </div>
+        <div class="page-actions">
+          <button id="saveLibraryTop">保存数据库</button>
+          <span id="librarySaveState" class="save-state">数据库未修改</span>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="section-title">
+          <div>
+            <h3>材料库</h3>
+              <p>保存弹性参数及塔材双线性随动硬化参数。Q235/Q345/Q420可在地震直接积分分析中按截面厚度自动采用规范屈服强度。</p>
+          </div>
+          <button class="secondary compact" data-add-library-row="materials">增加材料</button>
+          <button class="secondary compact" data-library-example="materials:steel">添加钢材示例</button>
+          <button class="secondary compact" data-library-example="materials:wire">添加线缆材料示例</button>
+        </div>
+        <div class="table-scroll">
+          <table class="editable-table">
+            <thead id="materialLibraryHead"></thead>
+            <tbody id="materialLibraryRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-title">
+          <div>
+            <h3>截面库</h3>
+            <p>包括输电塔、输电线和绝缘子截面，供 Python 建模与 INP 生成直接读取。</p>
+          </div>
+          <button class="secondary compact" data-add-library-row="sections">增加截面</button>
+          <button class="secondary compact" data-library-example="sections:tower">添加塔截面示例</button>
+          <button class="secondary compact" data-library-example="sections:wire">添加输电线截面示例</button>
+          <button class="secondary compact" data-library-example="sections:insulator">添加绝缘子截面示例</button>
+        </div>
+        <div class="parametric-section-builder" id="parametricSectionBuilder">
+          <div class="parametric-section-intro">
+            <div>
+              <strong>参数化截面生成器</strong>
+              <span>输入毫米尺寸，自动换算为 SI 参数并生成 Abaqus 截面。</span>
+            </div>
+            <span class="abaqus-profile-badge" id="sectionAbaqusProfile">Abaqus LProfile</span>
+          </div>
+          <div class="parametric-section-layout">
+            <div class="parametric-section-controls">
+              <label>截面类型
+                <select id="sectionShapeType">
+                  <option value="equal_angle">等边角钢</option>
+                  <option value="unequal_angle">不等边角钢</option>
+                  <option value="solid_circle">实心圆钢</option>
+                  <option value="circular_tube">圆管</option>
+                  <option value="double_angle">双角钢</option>
+                </select>
+              </label>
+              <label>截面名称（留空自动命名）
+                <input id="sectionParamName" type="text" placeholder="例如 L90X8">
+              </label>
+              <label>默认材料
+                <select id="sectionParamMaterial"></select>
+              </label>
+              <label id="sectionParamBField">肢宽 b <small>mm</small>
+                <input id="sectionParamB" type="number" min="0.01" step="0.1" value="90">
+              </label>
+              <label id="sectionParamDField">另一肢宽/外径 d <small>mm</small>
+                <input id="sectionParamD" type="number" min="0.01" step="0.1" value="90">
+              </label>
+              <label id="sectionParamTField">厚度 t <small>mm</small>
+                <input id="sectionParamT" type="number" min="0.01" step="0.1" value="8">
+              </label>
+              <label id="sectionParamSpacingField">双角钢净距 g <small>mm</small>
+                <input id="sectionParamSpacing" type="number" min="0" step="0.1" value="10">
+              </label>
+              <button id="addParameterizedSection" class="section-param-action" type="button">生成并加入截面库</button>
+              <span id="sectionParamStatus" class="section-param-status"></span>
+            </div>
+            <div class="parametric-section-preview">
+              <div class="section-preview-heading">
+                <div>
+                  <strong>截面几何预览</strong>
+                  <span id="sectionPreviewDimensions"></span>
+                </div>
+                <div class="section-preview-tools" aria-label="截面预览视图控制">
+                  <button id="sectionPreviewZoomOut" class="secondary compact" type="button" title="缩小">−</button>
+                  <span id="sectionPreviewZoomValue">100%</span>
+                  <button id="sectionPreviewZoomIn" class="secondary compact" type="button" title="放大">＋</button>
+                  <button id="sectionPreviewReset" class="secondary compact" type="button">复位</button>
+                </div>
+              </div>
+              <svg id="sectionTopologyPreview" viewBox="0 0 560 260" role="img" aria-label="截面几何预览"></svg>
+              <p class="section-preview-help">滚轮缩放；按住并拖动可平移视图；双击复位。视图交互不会修改截面尺寸。</p>
+              <div class="section-derived-grid">
+                <div><span>截面积 A</span><strong id="sectionDerivedArea">—</strong></div>
+                <div><span>惯性矩 I11</span><strong id="sectionDerivedI11">—</strong></div>
+                <div><span>惯性矩 I22</span><strong id="sectionDerivedI22">—</strong></div>
+                <div><span>扭转常数 J</span><strong id="sectionDerivedJ">—</strong></div>
+                <div><span>回转半径 r1 / r2</span><strong id="sectionDerivedRadii">—</strong></div>
+                <div><span>线密度</span><strong id="sectionDerivedMass">—</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <table class="editable-table">
+          <thead id="sectionLibraryHead"></thead>
+          <tbody id="sectionLibraryRows"></tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <div class="section-title">
+          <div>
+            <h3>输电塔构件类型库</h3>
+            <p>包含塔身、塔头和横隔；塔头类型分为导线横担、地线支架，并列出侧面、顶面、底面肋杆类型。</p>
+          </div>
+          <button class="secondary compact" data-add-library-row="memberTypes">增加类型</button>
+          <button class="secondary compact" data-library-example="memberTypes:body">添加塔身类型示例</button>
+          <button class="secondary compact" data-library-example="memberTypes:head">添加塔头类型示例</button>
+          <button class="secondary compact" data-library-example="memberTypes:diaphragm">添加横隔类型示例</button>
+        </div>
+        <table class="editable-table">
+          <thead id="memberTypeLibraryHead"></thead>
+          <tbody id="memberTypeLibraryRows"></tbody>
+        </table>
+      </section>
+
+      <section class="panel topology-editor-panel" id="topologyEditorPanel">
+        <div class="section-title">
+          <div>
+            <h3>参数化构件拓扑编辑器</h3>
+            <p>在四个固定边界关键点内编辑既有节点和杆件。塔身类型自动旋转为四个侧面；横隔和塔头肋杆按实际面板尺寸映射。</p>
+          </div>
+          <button id="newTopology" class="secondary compact" type="button">新建拓扑</button>
+          <button id="duplicateTopology" class="secondary compact" type="button">复制当前拓扑</button>
+          <button id="deleteTopology" class="secondary compact danger" type="button">删除当前拓扑</button>
+        </div>
+
+        <div class="topology-template-bar">
+          <label>已有构件模板
+            <select id="topologyTemplateSelect"></select>
+          </label>
+          <button id="createTopologyFromTemplate" class="secondary compact" type="button">以模板新建草稿</button>
+          <span>模板保留原节点、杆件及角色，新类型使用独立编码。</span>
+        </div>
+
+        <div class="topology-editor-grid">
+          <div class="topology-editor-sidebar">
+            <label>已定义拓扑
+              <select id="topologySelect"></select>
+            </label>
+            <label>构件范围
+              <select id="topologyScope">
+                <option value="tower_body">塔身节段</option>
+                <option value="diaphragm">横隔</option>
+                <option value="head_side_rib">塔头侧面肋杆</option>
+                <option value="head_plan_rib">塔头顶面/底面肋杆</option>
+              </select>
+            </label>
+            <label>类型代码
+              <input id="topologyCode" type="number" min="1" step="1">
+            </label>
+            <label>类型名称
+              <input id="topologyName" type="text">
+            </label>
+            <label>说明
+              <textarea id="topologyDescription" rows="4"></textarea>
+            </label>
+            <div class="topology-summary" id="topologySummary"></div>
+            <div class="topology-validation" id="topologyValidation"></div>
+            <button id="confirmTopology" type="button">确认添加到构件库</button>
+          </div>
+
+          <div class="topology-canvas-column">
+            <div class="topology-toolbar" role="toolbar" aria-label="拓扑绘制工具">
+              <button id="topologySelectTool" type="button" class="secondary compact active">选择</button>
+              <button id="undoTopologyEdit" type="button" class="secondary compact" disabled>撤回</button>
+              <button id="topologyDeleteNodeTool" type="button" class="secondary compact danger">删除</button>
+              <button id="topologyAddMemberTool" type="button" class="secondary compact">连接杆件</button>
+              <label>新杆件/选中杆件角色
+                <select id="topologyMemberRole">
+                  <option value="main">主材</option>
+                  <option value="diag" selected>斜材</option>
+                  <option value="sec">辅材</option>
+                </select>
+              </label>
+              <button id="validateTopology" type="button" class="secondary compact">校核拓扑</button>
+            </div>
+            <div class="topology-fraction-bar" aria-label="杆件分点定位">
+              <strong>杆件分点定位</strong>
+              <label>参考杆件
+                <select id="topologyReferenceMember"></select>
+              </label>
+              <label>分子
+                <input id="topologyFractionNumerator" type="number" min="1" step="1" value="1">
+              </label>
+              <span class="topology-fraction-sign">/</span>
+              <label>分母
+                <input id="topologyFractionDenominator" type="number" min="2" step="1" value="2">
+              </label>
+              <button id="addTopologyFractionNode" type="button" class="secondary compact">按分点插入并切割</button>
+              <button id="applyTopologyFractionNode" type="button" class="secondary compact">约束选中节点</button>
+              <span id="topologyFractionStatus" class="topology-fraction-status">先选择参考杆件，再输入分数。</span>
+            </div>
+            <svg id="topologyCanvas" class="topology-canvas" viewBox="0 0 720 440" role="img" aria-label="参数化构件拓扑画布"></svg>
+            <p class="topology-help">选择节点或杆件后点击“删除”；边界关键点不可删除。“撤回”恢复当前拓扑最近一次编辑。精确分点可插入并自动切割杆件，也可约束当前选中节点。</p>
+          </div>
+        </div>
+
+        <div class="topology-tables">
+          <div>
+            <div class="table-toolbar">
+              <div><h4>节点</h4><p>节点可采用杆件分点、两线交点或自由 u、v 定位；受约束节点的 u、v 为当前画布等效值。</p></div>
+              <button id="renumberTopologyNodes" class="secondary compact" type="button">按顺序自动编号</button>
+            </div>
+            <table class="editable-table topology-data-table">
+              <thead><tr><th>节点标号</th><th>类型</th><th>定位方式</th><th>u</th><th>v</th><th>操作</th></tr></thead>
+              <tbody id="topologyNodeRows"></tbody>
+            </table>
+          </div>
+          <div>
+            <div class="table-toolbar">
+              <div><h4>杆件</h4><p>杆件角色控制最终材料和截面映射。</p></div>
+              <button id="addTopologyMemberRow" class="secondary compact" type="button">增加杆件行</button>
+            </div>
+            <table class="editable-table topology-data-table">
+              <thead><tr><th>起点</th><th>终点</th><th>角色</th><th>操作</th></tr></thead>
+              <tbody id="topologyMemberRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button id="saveLibrary">保存数据库</button>
+        <button id="resetLibrary" class="secondary">恢复默认数据库</button>
+      </div>
+
+      <div id="schematicModal" class="modal-backdrop" aria-hidden="true">
+        <div class="image-modal" role="dialog" aria-modal="true" aria-label="构件类型示意图">
+          <div class="modal-header">
+            <h3 id="schematicTitle">构件类型示意图</h3>
+            <button id="closeSchematic" class="secondary compact">关闭</button>
+          </div>
+          <img id="schematicImage" alt="构件类型示意图">
+          <div id="schematicEmpty" class="detail-empty">当前类型没有对应 PNG 示意图。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" data-page="modeling">
+      <div class="page-title">
+        <div>
+          <h2>建模模块</h2>
+          <p>按程序链路组织塔型库、塔线布置、线缆跨段和边界参数。</p>
+        </div>
+        <div class="page-actions">
+          <button id="loadModelPage" class="secondary">加载建模参数</button>
+          <button id="saveModelPage">保存建模参数</button>
+          <span id="modelSaveState" class="save-state">建模参数未修改</span>
+        </div>
+      </div>
+
+      <div class="model-layout">
+        <nav class="model-subnav" aria-label="建模输入分区">
+          <button class="active" data-model-target="model-project">工程参数</button>
+          <button data-model-target="model-system">塔线布置</button>
+          <button data-model-target="model-wire">跨段与边界参数</button>
+          <button data-model-target="model-tower">输电塔库</button>
+        </nav>
+
+        <section class="model-section" data-model-section="model-overview">
+          <div class="workflow-grid">
+            <div class="status-card">
+              <span class="badge ok">直接进入 case</span>
+              <h3>塔线体系</h3>
+              <p>塔型模板、塔位端点、挂点、线缆、每跨、绝缘子和边界条件写入生成的 JSON case。</p>
+            </div>
+            <div class="status-card">
+              <span class="badge hold">塔型库层</span>
+              <h3>输电塔杆件</h3>
+              <p>塔身节段、塔头横担、塔头腹杆对应塔型库配置；当前用于保存和校核输入。</p>
+            </div>
+            <div class="status-card">
+              <span class="badge ok">实际建模</span>
+              <h3>静态塔库</h3>
+              <p>case 中的 static_dir 指向 batch_build/tower_types 下的塔型 CSV 库，Abaqus 建模读取该库。</p>
+            </div>
+            <div class="status-card">
+              <span class="badge warn">约束</span>
+              <h3>有效性边界</h3>
+              <p>若要让杆件表直接改变塔身几何，需要先生成新的塔型库，再让塔型模板引用该目录。</p>
+            </div>
+          </div>
+
+          <section class="panel">
+            <h3>Excel 字段与程序入口</h3>
+            <table class="data-table map-table">
+              <thead>
+                <tr>
+                  <th>输入内容</th>
+                  <th>WebUI 表</th>
+                  <th>程序入口</th>
+                  <th>当前作用</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>工程名、模型名、风向、风速</td>
+                  <td>工程参数</td>
+                  <td>case_generic_ntower.m</td>
+                  <td>直接写入 case</td>
+                </tr>
+                <tr>
+                  <td>塔型模板、塔位、端点、挂点</td>
+                  <td>塔线布置</td>
+                  <td>cfg.templates、cfg.chain_points、cfg.slot_groups</td>
+                  <td>直接写入 case</td>
+                </tr>
+                <tr>
+                  <td>导线、地线、每跨、绝缘子、边界</td>
+                  <td>线缆跨段</td>
+                  <td>cfg.span_defaults、cfg.spans、cfg.insulators、BC</td>
+                  <td>直接写入 case</td>
+                </tr>
+                <tr>
+                  <td>塔身节段、塔头横担、腹杆</td>
+                  <td>塔型库参数</td>
+                  <td>tower_type_config_example.m、generate_tower_type_library.m</td>
+                  <td>保存输入，后续接塔型库生成</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </section>
+
+        <section class="model-section active" data-model-section="model-project">
+          <section class="panel">
+            <h3>工程参数</h3>
+            <table class="param-table">
+              <tbody>
+                <tr>
+                  <th>工况类型</th>
+                  <td>
+                    <label class="inline-choice"><input type="radio" name="caseMode" value="single"> 单塔</label>
+                    <label class="inline-choice"><input type="radio" name="caseMode" value="system" checked> 塔线体系</label>
+                    <label class="inline-choice"><input type="radio" name="caseMode" value="import"> 导入项目</label>
+                  </td>
+                  <td id="modelModeNote">塔线体系模式：塔线布置、跨段和边界参数全部生效。</td>
+                </tr>
+                <tr>
+                  <th>项目文件</th>
+                  <td><select id="caseFile"></select></td>
+                  <td>仅在选择“导入项目”时生效。</td>
+                </tr>
+                <tr>
+                  <th>工程名</th>
+                  <td><input id="modelProjectName" value="mt_3tower_4span_ref_liu"></td>
+                  <td>写入 projectName。</td>
+                </tr>
+                <tr>
+                  <th>模型名</th>
+                  <td><input id="modelName" value="TLS_Ref_Liu"></td>
+                  <td>写入 modelName。</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        </section>
+
+        <section class="model-section" data-model-section="model-system">
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>塔型模板</h3>
+                <p>塔型名称来自 batch_build/tower_types。</p>
+              </div>
+              <button class="secondary compact" data-add-row="templateRows">增加模板点</button>
+            </div>
+            <table class="editable-table">
+              <thead id="templateHead"></thead>
+              <tbody id="templateRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>挂点坐标</h3>
+                <p>导线和地线在塔体或端点上的局部挂点坐标。</p>
+              </div>
+              <button class="secondary compact" data-add-row="slotRows">增加挂点</button>
+            </div>
+            <table class="editable-table">
+              <thead id="slotHead"></thead>
+              <tbody id="slotRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>塔位与端点</h3>
+                <p>决定 TERM_L、T1...Tn、TERM_R 的空间位置。</p>
+                <p>塔方向角定义塔局部 +X 轴相对全局 +X 轴逆时针旋转角；输入 auto 时按相邻线路方向自动确定，直线塔横担将垂直线路。</p>
+              </div>
+              <button class="secondary compact" data-add-row="chainPointRows">增加控制点</button>
+            </div>
+            <table class="editable-table">
+              <thead id="chainPointHead"></thead>
+              <tbody id="chainPointRows"></tbody>
+            </table>
+          </section>
+        </section>
+
+        <section class="model-section" data-model-section="model-wire">
+          <section id="singleTowerSelectionPanel" class="panel single-tower-selection-panel" style="display:none">
+            <div class="section-title">
+              <div>
+                <h3>单塔塔形选择</h3>
+                <p>从输电塔库选择本算例采用的塔形。单塔模型仅包含所选塔体及塔脚边界，不生成导线、地线、绝缘子或端点。</p>
+              </div>
+              <button id="previewSingleTowerGeometry" class="secondary compact" type="button">查看单塔示意图</button>
+            </div>
+            <table class="param-table">
+              <tbody>
+                <tr>
+                  <th>塔形</th>
+                  <td><select id="singleTowerType" aria-label="单塔塔形"></select></td>
+                  <td id="singleTowerTypeSummary">塔形来自输电塔库。</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="panel" data-system-model-only>
+            <div class="section-title">
+              <div>
+                <h3>导线/地线默认参数</h3>
+                <p>定义线型、材料、截面、张力和单位重力。</p>
+              </div>
+              <button class="secondary compact" data-add-row="wireDefaultRows">增加线型</button>
+            </div>
+            <table class="editable-table">
+              <thead id="wireDefaultHead"></thead>
+              <tbody id="wireDefaultRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel" data-system-model-only>
+            <div class="section-title">
+              <div>
+                <h3>每跨参数</h3>
+                <p>逐跨覆盖导线和地线离散数、水平张力、单位重力。</p>
+              </div>
+              <button class="secondary compact" data-add-row="spanRows">增加跨段</button>
+            </div>
+            <table class="editable-table">
+              <thead id="spanHead"></thead>
+              <tbody id="spanRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel" data-system-model-only>
+            <div class="section-title">
+              <div>
+                <h3>绝缘子参数</h3>
+                <p>定义导线和地线绝缘子等效参数。</p>
+              </div>
+              <button class="secondary compact" data-add-row="insulatorRows">增加绝缘子</button>
+            </div>
+            <table class="editable-table">
+              <thead id="insulatorHead"></thead>
+              <tbody id="insulatorRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>边界条件</h3>
+                <p id="modelBoundaryDescription">塔脚和端点位移/转角约束。</p>
+              </div>
+              <button class="secondary compact" data-add-row="bcRows">增加边界</button>
+            </div>
+            <table class="editable-table">
+              <thead id="bcHead"></thead>
+              <tbody id="bcRows"></tbody>
+            </table>
+          </section>
+
+          <div class="actions">
+            <button id="previewModelGeometry" class="secondary">示意图</button>
+            <button data-action="model-build">生成静力 INP</button>
+          </div>
+
+          <section id="modelLinePreviewPanel" class="panel tower-line-preview-panel" style="display:none">
+            <div class="section-title">
+              <div>
+                <h3 id="modelLinePreviewTitle">塔线体系示意图</h3>
+                <p id="modelLinePreviewMeta">基于当前表格生成临时数据文件，并按所选比例与视图重建塔线体系。</p>
+              </div>
+              <div class="inline-actions">
+                <button id="closeModelLinePreview" class="secondary compact" type="button">关闭视图</button>
+              </div>
+            </div>
+            <div class="terrain-preview-toolbar model-line-preview-toolbar">
+              <label>显示比例<select id="modelLinePreviewScaleMode"><option value="physical">物理比例 1:1</option><option value="enhanced">视觉增强</option></select></label>
+              <label>显示维度<select id="modelLinePreviewDimension"><option value="3d">三维</option><option value="2d">二维</option></select></label>
+              <label>二维视图<select id="modelLinePreviewOrientation" disabled><option value="front">正视</option><option value="side">侧视</option><option value="top">俯视</option></select></label>
+              <span id="modelLinePreviewInteraction">三维视图：拖动旋转；右键平移；滚轮连续缩放；双击复位。</span>
+            </div>
+            <div id="modelLineInteractive3d" class="tower-line-interactive-3d" role="img" aria-label="交互式塔线体系示意图"></div>
+            <div class="preview-legend" id="modelLinePreviewLegend">
+              <span><i class="legend-swatch legend-hinge"></i>输电线端点铰接</span>
+              <span><i class="legend-swatch legend-fixed"></i>塔脚固接</span>
+              <span><i class="legend-line legend-insulator"></i>塔侧绝缘子</span>
+            </div>
+            <div id="modelLinePreviewInfo" class="node-info-panel">物理比例保持三个坐标方向 1:1；视觉增强仅压缩塔间线路跨距，塔身局部宽度保持不变，并适度放大竖向。二维模式提供正视、侧视和俯视正交投影。</div>
+          </section>
+        </section>
+
+        <section class="model-section" data-model-section="model-tower">
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>现有塔型</h3>
+                <p>读取 batch_build/tower_types 中已有塔型目录。</p>
+              </div>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr><th>塔名</th><th>塔高</th><th>节点数</th><th>单元数</th><th>示意图</th><th>编辑</th></tr>
+              </thead>
+              <tbody id="existingTowerRows"></tbody>
+            </table>
+          </section>
+
+          <section class="panel tower-preview-panel">
+            <div class="section-title">
+              <div>
+                <h3 id="towerPreviewTitle">塔型示意图</h3>
+                <p id="towerPreviewMeta">点击现有塔型中的“查看示意图”后在此处基于节点和单元 CSV 重建交互图。</p>
+              </div>
+              <div class="inline-actions">
+                <button id="closeTowerPreview" class="secondary compact" type="button" style="display:none">关闭视图</button>
+              </div>
+            </div>
+            <div class="inline-preview-frame">
+              <img id="towerInlinePreviewImage" alt="塔型示意图">
+              <div id="towerInteractive3d" class="tower-interactive-3d" role="img" aria-label="三维交互式塔型示意图"></div>
+              <div id="towerInlinePreviewEmpty" class="detail-empty">尚未选择塔型示意图。</div>
+            </div>
+            <div id="towerNodeInfo" class="node-info-panel">点击杆件交汇处查看节点坐标。</div>
+            <div class="preview-file-row">
+              <span>附加预览文件</span>
+              <a id="towerMatlabFigLink" href="#" target="_blank" rel="noopener">无</a>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <div>
+                <h3>新增塔型</h3>
+                <p>三个二维正交投影随表格输入实时更新；只有点击保存塔型才写入 tower_types 文件夹。</p>
+              </div>
+              <div class="inline-actions">
+                <input id="newTowerName" value="web_tower_type" aria-label="新增塔型名称">
+                <button id="previewNewTower" class="secondary compact">生成精确三维预览</button>
+                <button id="saveNewTower" class="compact">保存塔型</button>
+              </div>
+            </div>
+            <div class="tower-live-preview-layout">
+              <div class="tower-live-preview-copy">
+                <strong>实时参数化塔型二维投影</strong>
+                <p>基于当前参数化节点和单元实时生成 y-z、x-z、x-y 三个正交投影；三个视图采用相同物理比例尺，横纵坐标等比例显示，参数修改后自动更新。</p>
+                <div id="towerLiveValidation" class="tower-live-validation"></div>
+              </div>
+              <div id="towerLivePreview" class="tower-live-preview tower-live-projection-grid" role="group" aria-label="新增塔型三个实时二维正交投影">
+                <figure class="tower-live-projection-card"><figcaption>y-z 平面投影</figcaption><svg id="towerLiveProjectionYZ" viewBox="0 0 560 640" role="img" aria-label="新增塔型 y-z 平面实时投影"></svg></figure>
+                <figure class="tower-live-projection-card"><figcaption>x-z 平面投影</figcaption><svg id="towerLiveProjectionXZ" viewBox="0 0 560 640" role="img" aria-label="新增塔型 x-z 平面实时投影"></svg></figure>
+                <figure class="tower-live-projection-card"><figcaption>x-y 平面投影</figcaption><svg id="towerLiveProjectionXY" viewBox="0 0 560 640" role="img" aria-label="新增塔型 x-y 平面实时投影"></svg></figure>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel tower-editor-panel">
+            <div class="section-title">
+              <div>
+                <h3>塔身宽度控制点</h3>
+                <p>先按标高定义塔身全宽。相邻控制点形成一个线性宽度分区，最高控制点标高定义塔身总高度。</p>
+              </div>
+              <button class="secondary compact" data-add-row="towerWidthProfileRows">增加宽度控制点</button>
+            </div>
+            <div class="tower-parameter-guide width-profile-guide" data-tower-dimension-guide="width" aria-label="当前输入的塔身宽度控制点实时尺寸示意">
+              <svg id="towerWidthProfileGuide" viewBox="0 0 620 300" role="img" aria-label="塔身宽度随标高变化示意图"></svg>
+              <p id="towerWidthGuideHelp">点击表格行末“显示”选择控制点；图形和 <i>z</i><sub>k</sub>、<i>B</i><sub>k</sub> 随当前输入实时更新。</p>
+            </div>
+            <div class="tower-editor-table-scroll">
+              <table class="editable-table tower-editor-table">
+                <thead id="towerWidthProfileHead"></thead>
+                <tbody id="towerWidthProfileRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel tower-editor-panel">
+            <div class="section-title">
+              <div>
+                <h3>塔身节段</h3>
+                <p id="towerBodyHelp">在宽度控制点定义完成后划分节段。<i>H</i><sub>i</sub> 为节段高度，<i>z</i><sub>i</sub> 为累计顶面标高，节段上下口宽度自动插值。</p>
+              </div>
+              <button class="secondary compact" data-add-row="towerBodyRows">增加节段</button>
+            </div>
+            <div class="tower-parameter-guide reference-tower-guide" data-tower-dimension-guide="body" aria-label="当前输入的塔身节段实时尺寸示意">
+              <div class="reference-guide-loading">正在生成当前塔身节段示意…</div>
+            </div>
+            <div class="tower-editor-table-scroll">
+              <table class="editable-table tower-editor-table">
+                <thead id="towerBodyHead"></thead>
+                <tbody id="towerBodyRows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel tower-editor-panel">
+            <div class="section-title">
+              <div>
+                <h3>横隔</h3>
+                <p id="towerDiaphragmHelp">横隔独立于塔身节段设置；<i>z</i><sub>d</sub> 自动取指定节段顶面标高，<i>B</i><sub>d</sub> 自动取该处塔身宽度。</p>
+              </div>
+              <button class="secondary compact" data-add-row="towerDiaphragmRows">增加横隔</button>
+            </div>
+            <div class="tower-parameter-guide reference-tower-guide" data-tower-dimension-guide="diaphragm" aria-label="当前输入的横隔实时尺寸示意">
+              <div class="reference-guide-loading">正在生成当前横隔示意…</div>
+            </div>
+            <div class="tower-editor-table-scroll">
+              <table class="editable-table tower-editor-table"><thead id="towerDiaphragmHead"></thead><tbody id="towerDiaphragmRows"></tbody></table>
+            </div>
+          </section>
+
+          <section class="panel tower-editor-panel">
+            <div class="section-title">
+              <div>
+                <h3>塔头模块几何与材料</h3>
+                <p id="towerHeadHelp">塔头横担与腹杆共同组成塔头模块。使用行末“折段”逐折输入：第一折 <i>L</i><sub>1</sub> 为塔中心线至折点的总伸出距离，后续 <i>L</i><sub>i</sub> 为相对上一折点的增量。</p>
+              </div>
+              <button class="secondary compact" data-add-row="towerHeadRows">增加塔头模块</button>
+            </div>
+            <div class="tower-parameter-guide reference-tower-guide" data-tower-dimension-guide="head" aria-label="当前输入的单侧塔头实时尺寸示意">
+              <div class="reference-guide-loading">正在生成当前单侧塔头示意…</div>
+            </div>
+            <div class="tower-editor-table-scroll">
+              <table class="editable-table tower-editor-table">
+                <thead id="towerHeadHead"></thead>
+                <tbody id="towerHeadRows"></tbody>
+              </table>
+            </div>
+            <div class="tower-module-subsection">
+            <div class="section-title">
+              <div>
+                <h3>塔头模块腹杆</h3>
+                <p>侧面、顶面和底面腹杆均属于同一塔头模块。type 直接对应输电塔构件类型库拓扑，span 表示该类型连续覆盖的面板数；每组 span 之和必须等于各折面板数之和。</p>
+              </div>
+              <button class="secondary compact" data-add-row="towerBracingRows">增加腹杆组</button>
+            </div>
+            <div class="tower-editor-table-scroll">
+              <table class="editable-table tower-editor-table">
+                <thead id="towerBracingHead"></thead>
+                <tbody id="towerBracingRows"></tbody>
+              </table>
+            </div>
+            </div>
+          </section>
+        </section>
+      </div>
+    </section>
+
+    <section class="page" data-page="loads">
+      <div class="page-title"><div><h2>Loads</h2></div></div>
+    </section>
+
+    <section class="page" data-page="analysis">
+      <div class="page-title">
+        <div>
+          <h2>分析 INP 生成</h2>
+          <p>配置模态、风振和地震工况并生成分析输入文件，不在本机提交求解。</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h3>分析参数</h3>
+        <table class="param-table">
+          <tbody>
+            <tr>
+              <th>模态阶数</th>
+              <td><input id="numModes" type="number" value="20"></td>
+              <td>单塔模态和体系模态共用。</td>
+            </tr>
+            <tr>
+              <th>作业名</th>
+              <td><input id="jobName" value=""></td>
+              <td>留空时由后端按任务类型生成。</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="actions">
+          <button data-action="single-modal">单塔模态</button>
+          <button data-action="system-modal">体系模态</button>
+          <button data-action="wind-dynamic">生成风振分析 INP</button>
+        </div>
+      </section>
+    </section>
+
+    <section class="page" data-page="files">
+      <div class="page-title">
+        <div>
+          <h2>06 文件与运行日志</h2>
+          <p>统一查看任务状态和运行日志；结果文件与结果位置在对应功能界面中管理。</p>
+        </div>
+      </div>
+
+      <section class="panel">
+        <h3>任务列表</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>任务类型</th>
+              <th>状态</th>
+              <th>任务编号</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="taskRows"></tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>任务日志</h3>
+        <pre id="logBox"></pre>
+      </section>
+    </section>
+  </main>
+
+  <div id="towerHeadFoldModal" class="modal-backdrop" aria-hidden="true">
+    <div class="image-modal tower-fold-modal" role="dialog" aria-modal="true" aria-labelledby="towerHeadFoldTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="towerHeadFoldTitle">塔头多折参数</h3>
+          <p id="towerHeadFoldSummary" class="muted"></p>
+        </div>
+        <button id="closeTowerHeadFold" class="secondary compact" type="button">完成</button>
+      </div>
+      <p id="towerHeadFoldHelp">每行代表一折。第一折的 <i>L</i><sub>1</sub> 是塔中心线至第一折末端的总距离；第 2 折起的 <i>L</i><sub>i</sub> 是增量长度。修改后立即回写塔头模块并刷新二维示意。</p>
+      <div class="tower-fold-table-wrap">
+        <table class="editable-table tower-fold-table">
+          <thead id="towerHeadFoldHead"><tr><th>折序号</th><th>伸出 <i>L</i><sub>i</sub> m</th><th>末端宽度 <i>b</i><sub>i</sub> m</th><th>末端高度 <i>h</i><sub>i</sub> m</th><th>面板数 <i>n</i><sub>i</sub></th><th>操作</th></tr></thead>
+          <tbody id="towerHeadFoldRows"></tbody>
+        </table>
+      </div>
+      <div class="actions"><button id="addTowerHeadFold" class="secondary" type="button">增加一折</button></div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.js"
+      }
+    }
+  </script>
+  <script src="/terrain-preview-2d.js?v=20261014-fyp-auto-match-9"></script>
+  <script src="/terrain-catalog.js?v=20261014-auto-match-2"></script>
+  <script src="/terrain-wind-controls.js?v=20261015-i18n-layout-1"></script>
+  <script src="/app.js?v=20261015-i18n-layout-1"></script>
+  <script src="/wind-result-diagnostics.js?v=20261015-psd-only-1"></script>
+  <script src="/desktop.js?v=20261015-1"></script>
+  <script src="/wind-stage-ui.js?v=20261015-1"></script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TLS WebUI 风速、相干与风荷载理论</title>
+  <style>
+    :root{color-scheme:light;--ink:#172331;--muted:#5b6d7a;--line:#d7e1e7;--blue:#0e789c;--nav:#102f44;--paper:#fff;--wash:#edf4f7;--warn:#8c4b0b;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:var(--ink);background:#edf2f5;line-height:1.7}
+    header{padding:38px max(5vw,34px);color:#f6fbfe;background:linear-gradient(120deg,#0b293f,#145b71)}header h1{max-width:1180px;margin:0 0 8px;font-size:clamp(25px,3vw,38px)}header p{max-width:1080px;margin:5px 0;color:#d1e3ea}
+    .layout{width:min(1420px,calc(100% - 36px));margin:24px auto 52px;display:grid;grid-template-columns:250px minmax(0,1fr);gap:20px}
+    nav{position:sticky;top:18px;height:max-content;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}nav a{display:block;padding:7px 9px;border-radius:5px;color:#466070;text-decoration:none;font-size:13px}nav a:hover{color:#fff;background:var(--blue)}
+    main{min-width:0}section{margin:0 0 18px;padding:25px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}h2{margin:0 0 12px;font-size:22px}h3{margin:22px 0 8px;font-size:17px}p{margin:8px 0}.muted{color:var(--muted)}
+    .kicker{display:block;margin-bottom:5px;color:var(--blue);font-size:12px;font-weight:700;letter-spacing:.12em}.note,.warning{margin:14px 0;padding:12px 14px;border-left:4px solid var(--blue);background:var(--wash)}.warning{border-left-color:var(--warn);color:#633a0d;background:#fff5e8}
+    .flow{display:flex;align-items:stretch;gap:8px;overflow:auto}.flow div{min-width:145px;padding:12px;border:1px solid var(--line);border-radius:7px;text-align:center;background:var(--wash)}.flow b{display:block}.flow span{color:var(--muted);font-size:12px}.arrow{min-width:auto!important;border:0!important;display:grid;place-items:center;background:transparent!important}
+    .eq{margin:12px 0;padding:13px 16px;overflow:auto;border:1px solid #c9dce5;border-radius:7px;background:#f7fbfc;font-family:"Cambria Math","Times New Roman",serif;font-size:17px;white-space:nowrap}.where{font-size:14px;color:var(--muted)}
+    table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}th,td{padding:9px 10px;border:1px solid var(--line);vertical-align:top;text-align:left}th{background:#eef5f8}code{font-family:Consolas,monospace;font-size:.92em;color:#174f67}ul,ol{padding-left:22px}.source{font-size:13px;color:var(--muted)}footer{padding:18px;text-align:center;color:var(--muted)}
+    @media(max-width:900px){.layout{display:block}nav{position:static;margin-bottom:18px}.flow{flex-direction:column}.arrow{transform:rotate(90deg)}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>风速生成、空间相干与风荷载计算理论</h1>
+    <p>当前生产入口为内置 Python：portable/wind.py 与 portable/inp_writer.py。以下数值契约对应 2026-10-02 修复；折叠内容为历史公式参考，不代表当前默认执行路径。</p>
+    <p>FYP 仅生成荷载及分析 INP；V3 另保留外部求解与 ODB 后处理。软件参数集不构成完整规范符合性认证。</p>
+  </header>
+  <div class="layout">
+    <nav aria-label="目录">
+      <a href="#scope">1. 程序分支与总流程</a><a href="#points">2. 等效风荷载点与几何系数</a><a href="#mean">3. 普通随机风平均风速</a><a href="#terrain">4. 地形修正</a><a href="#spectrum">5. 风谱与频率离散</a><a href="#coherence">6. 空间相干与时程合成</a><a href="#pressure">7. 风压和风荷载</a><a href="#multistage">8. 五阶段台风</a><a href="#holland">9. Holland 全过程台风</a><a href="#cfd">10. CFD 风速输入</a><a href="#abaqus">11. Abaqus 映射</a><a href="#audit">12. 审核要点与输出</a>
+    </nav>
+    <main>
+      <section id="current-contract"><span class="kicker">SCHEMA 2 · 2026-10-02</span><h2>当前生产算法与数值契约</h2>
+        <h3>坐标、谱与采样</h3><p>θ 从全局 +X 逆时针定义速度去向，e=(cosθ,sinθ,0)。旧五阶段台风角按 θ=θ旧−90° 迁移；气象来向按 θ=270°−θ气象 转换，并保存原始约定。未知模型拒绝，不静默替换。</p>
+        <div class="eq">N=round(T/Δt)+1； t末=(N−1)Δt=T； FFT 周期=NFFT·Δt</div><p>T/Δt 非整数时拒绝；频率间隔以实际合成网格为准。谱为单边、每 Hz 谱密度；记录 requested_fmax、actual_fmax、df、nfreq、Nyquist，诊断采用实际频带。</p>
+        <div class="eq">σ=I<sub>u</sub>Ū； σ新=K<sub>I</sub>σ基准； S新=K<sub>I</sub><sup>2</sup>S基准</div><p>地形平均风修正与湍流修正分别进入 Ū 与目标 σ。Kaimal 谱显式按目标 σ² 缩放；已含 σ 的其他谱不再次重复施加 K<sub>I</sub>。</p>
+        <h3>唯一相干模型枚举</h3><div class="eq">Γ<sub>ij</sub>=exp(−αfD<sub>ij</sub>/Ū<sub>ij</sub>)； S<sub>ij</sub>=Γ<sub>ij</sub>√(S<sub>i</sub>S<sub>j</sub>)</div><table><tr><th>枚举</th><th>距离定义</th></tr><tr><td>davenport_physical_3d</td><td>D=‖r<sub>i</sub>−r<sub>j</sub>‖，全局物理距离</td></tr><tr><td>davenport_weighted_wind_axes</td><td>D=√[(C<sub>x</sub>Δx横)<sup>2</sup>+(C<sub>y</sub>Δy顺)<sup>2</sup>+(C<sub>z</sub>Δz相对)<sup>2</sup>]；该分支使用各轴 C，不额外重复 α</td></tr><tr><td>anisotropic_length_scale</td><td>D=√[(Δx顺/λ<sub>x</sub>)<sup>2</sup>+(Δy横/λ<sub>y</sub>)<sup>2</sup>+(Δz相对/λ<sub>z</sub>)<sup>2</sup>]；λx/λy 的顺横定义不同于上述 Cx/Cy</td></tr></table><p>Γ 为幅值相干；幅值平方相干 MSC=|Γ|²。旧枚举按版本实际公式迁移。谱矩阵保持 Hermitian 半正定；修正及频带记录在诊断中。</p>
+        <h3>片段裁剪、气动力与守恒</h3><p>杆件按高度分段几何裁剪，记录原单元、ξ<sub>a</sub>、ξ<sub>b</sub>、片段长度、质心、面积和节点权重。片段长度和面积不得重复计数。随机风与 CFD 使用相同气动力核心。</p>
+        <div class="eq">v⊥=v−(v·τ)τ； F=½ρC<sub>d</sub>A|v⊥|v⊥<br>w<sub>1</sub>=1−(ξ<sub>a</sub>+ξ<sub>b</sub>)/2； w<sub>2</sub>=(ξ<sub>a</sub>+ξ<sub>b</sub>)/2<br>ΣF节点=F片段； Σ(r节点×F节点)=r质心×F片段</div><p>导地线默认法向阻力。塔身研究近似采用片段长度×截面宽度及明确 C<sub>d</sub>；另一个参数集采用 μ<sub>0</sub>、实体率及背风折减表，但仍不是完整逐杆截面投影或完整规范塔面算法。界面选择实际进入计算；旧随机风按原实际研究近似迁移。</p>
+        <h3>二次力抗混叠</h3><div class="eq">工作 Δt=输出 Δt/m； m=2、4、8（默认 4）<br>高采样率速度 → 全二次力 → Kaiser 8.6 polyphase 低通 → 降采样力</div><p>抗混叠在力上执行。已有 CFD 原始采样不能凭插值恢复缺失的高频；若需真实高频荷载，应提供足够采样率的原始 CFD 数据。</p>
+        <h3>Holland 窗口与路径</h3><p>CSV 方向使用当前真实时间区间的正向切线；末端仍用 last−previous，vf 与坐标速度差异写入诊断。独立窗口均值普通归一化，零均值脉动按下式恢复局部理论方差：</p>
+        <div class="eq">σ目标²=Σw<sub>r</sub>σ<sub>r</sub>²/Σw<sub>r</sub>； σ原²=Σw<sub>r</sub>²σ<sub>r</sub>²/(Σw<sub>r</sub>)²； c=√(σ目标²/σ原²)</div><p>这是准平稳独立窗口修正，不是严格演化谱；完整重叠区滑动 Welch 谱与相干验收尚未完成。</p>
+        <h3>分析时间、统计与追溯</h3><p>保留 1 s 重力步，默认渐增平均风后进入 Step-Wind；动力幅值使用 STEP TIME。sudden 是明确的突加瞬态。统计可排除指定 spin-up，保留完整原始动力时程；RMS 对统计窗内分段线性响应精确时间积分。静力能量与卸载残余诊断尚未实现，不输出替代指标。任务保留请求、归一化配置、模型快照、版本及结果哈希。完整记录预览返回真实合力峰值时刻的同步向量，分量包络另外标明。</p>
+      </section>
+      <details><summary>历史 MATLAB/早期实现公式参考（不是当前生产契约）</summary>
+      <p class="source">历史参考文件：ttl_windfield_generate_case.m、multistage_typhoon.m、holland_track.m、ttl_cfd_windload_generate_case.m。文件存在不表示当前 WebUI 调用这些路径。</p>
+      <section id="scope"><span class="kicker">01 · EXECUTION ROUTES</span><h2>程序分支与总流程</h2>
+        <div class="flow"><div><b>建模结果</b><span>节点、杆件、导地线、绝缘子</span></div><div class="arrow">→</div><div><b>等效风点</b><span>坐标、面积、阻力系数</span></div><div class="arrow">→</div><div><b>速度场</b><span>均值、谱、相干或 CFD</span></div><div class="arrow">→</div><div><b>荷载时程</b><span>标量与三分量</span></div><div class="arrow">→</div><div><b>Abaqus</b><span>Amplitude + CLOAD</span></div></div>
+        <table><thead><tr><th>界面工况</th><th>执行入口</th><th>风速性质</th><th>荷载性质</th></tr></thead><tbody>
+          <tr><td>普通强风 / 随机风场</td><td><code>ttl_windfield_generate_case</code></td><td>空间相关的顺风向标量脉动风</td><td>固定采用总二次阻力</td></tr>
+          <tr><td>五阶段台风</td><td><code>multistage_typhoon</code></td><td>U、V、W 三个分量独立合成；同分量内空间相关</td><td>三维速度矢量二次阻力</td></tr>
+          <tr><td>Holland 全过程台风</td><td><code>holland_track</code></td><td>移动台风平均场 + 准平稳窗口三分量脉动风</td><td>三维速度矢量二次阻力</td></tr>
+          <tr><td>CFD 风速</td><td><code>ttl_cfd_windload_generate_case</code></td><td>直接读取 Ux、Uy、Uz，不再次合成谱或相干</td><td>构件法向相对风速二次阻力</td></tr>
+        </tbody></table>
+        <div class="warning"><b>当前实现边界：</b>普通随机风分支只生成顺风向脉动量 <i>u</i>。变量 <i>v</i>、<i>w</i> 被置空并删除对应输出文件。该分支不是三分量风场。五阶段台风、Holland 全过程和 CFD 分支才处理三分量速度。</div>
+      </section>
+
+      <section id="points"><span class="kicker">02 · FORCE POINTS</span><h2>等效风荷载点与几何系数</h2>
+        <p>程序先把塔身杆件、导线、地线和绝缘子分段归并到等效风点。设杆件单位轴向为 <i>τ</i>，主风单位向量为 <i>e</i><sub>w</sub>，则杆件法向投影为</p>
+        <div class="eq">r = e<sub>w</sub> − (e<sub>w</sub>·τ)τ；　η = ‖r‖；　n = r/η；　sin²ω = η²</div>
+        <p>单个片段的几何迎风面积采用 <i>A</i><sub>g</sub>=<i>d</i><sub>eq</sub><i>L</i>。片段投影模式把同一等效点内各片段累加：</p>
+        <div class="eq">K⃗ = Σ<sub>e</sub> ψ<sub>e</sub>C<sub>d,e</sub>A<sub>g,e</sub>η<sub>e</sub>²n<sub>e</sub>，　K = ‖K⃗‖</div>
+        <p class="where">ψ 为对象级分类荷载修正系数；C<sub>d</sub> 按角钢、圆管、导线、地线和绝缘子分类。K⃗ 的单位为 m²，后续与风压相乘得到 N。</p>
+        <h3>塔身规范等效迎风面积模式</h3>
+        <div class="eq">η<sub>lee</sub> = interp(φ, φ<sub>table</sub>, η<sub>table</sub>)；　μ = μ<sub>0</sub>(1+η<sub>lee</sub>)；　K⃗ = μA<sub>windward</sub>e<sub>w</sub></div>
+        <p>默认表为 φ=[0.10,0.20,0.30,0.40,0.50,0.60]，η=[1.00,0.85,0.66,0.50,0.33,0.15]，默认 μ<sub>0</sub>=1.30。<i>A</i><sub>windward</sub> 优先采用对角线投影面积，缺失时退回几何面积。</p>
+      </section>
+
+      <section id="mean"><span class="kicker">03 · MEAN WIND</span><h2>普通随机风的平均风速与湍流参数</h2>
+        <p>先由参考高度风速得到摩阻速度：</p><div class="eq">u<sub>*</sub> = U<sub>ref</sub>κ / ln(z<sub>ref</sub>/z<sub>0</sub>)</div>
+        <p>山区使用局部离地高度 <i>z</i><sub>rel</sub>=max(<i>Z</i>−<i>h</i><sub>terrain</sub>, <i>z</i><sub>min</sub>)，避免把山体海拔重复计入边界层剖面。平地基准剖面为</p>
+        <div class="eq">对数律：U<sub>flat</sub>(z)=u<sub>*</sub>/κ · ln(z<sub>rel</sub>/z<sub>0</sub>)</div>
+        <div class="eq">幂律：U<sub>flat</sub>(z)=U<sub>ref</sub>[max(z<sub>rel</sub>,1)/max(z<sub>ref</sub>,1)]<sup>α</sup></div>
+        <div class="eq">Ū(z)=M<sub>U</sub>(x,y,z)U<sub>flat</sub>(z)，　K<sub>q</sub>=M<sub>U</sub>²</div>
+        <p>Ma–Kaimal 分支的湍流强度采用 <i>I</i><sub>u</sub>=max(√6<i>u</i><sub>*</sub>/Ū,0.005)。其余谱采用</p>
+        <div class="eq">I<sub>u</sub>(z)=max{I<sub>u,ref</sub>[max(z,1)/max(z<sub>ref</sub>,1)]<sup>−α<sub>I</sub></sup>,0.05}</div>
+        <div class="eq">L<sub>u</sub>=max{L<sub>u,ref</sub>[max(z,1)/10]<sup>α<sub>L</sub></sup>,10}；　L<sub>w</sub>=max(r<sub>w</sub>L<sub>u</sub>,5)</div>
+      </section>
+
+      <section id="terrain"><span class="kicker">04 · OROGRAPHY</span><h2>地形面与规范型修正</h2>
+        <p>将坐标按主风向旋转为沿风 <i>x′</i> 和横风 <i>y′</i>。程序提供的解析地形为：</p>
+        <table><thead><tr><th>地形</th><th>程序公式</th></tr></thead><tbody>
+          <tr><td>三维钟形山</td><td>h=H/[1+(x′/Lx)²+(y′/Ly)²]</td></tr><tr><td>高斯山</td><td>h=H exp[−(x′/Lx)²−(y′/Ly)²]</td></tr><tr><td>余弦平方山</td><td>r=√[(x′/Lx)²+(y′/Ly)²]；r&lt;2 时 h=H cos²(πr/4)，其余为 0</td></tr><tr><td>钟形山脊</td><td>h=H/[1+(x′/Lx)²]</td></tr><tr><td>余弦山脊</td><td>|x′|≤2Lx 时 h=0.5H[1+cos(πx′/(2Lx))]</td></tr><tr><td>陡坎</td><td>采用程序的 Logistic 过渡面；几何参数来自界面 H、Lu、Ld</td></tr>
+        </tbody></table>
+        <h3>GB 50009 工程化修正</h3>
+        <p>平地 K<sub>q</sub>=1；盆地默认 K<sub>q</sub>=0.85；峡谷/风口默认 K<sub>q</sub>=1.35。其余地形：</p>
+        <div class="eq">s=min[max(H/L<sub>u</sub>,0),0.3]；　η<sub>top</sub>=[1+k<sub>topo</sub>s(1−z<sub>eff</sub>/(2.5H))]²</div>
+        <div class="eq">z<sub>eff</sub>=min(z<sub>rel</sub>,2.5H)；　K<sub>q</sub>=1+p(x′)(η<sub>top</sub>−1)；　M<sub>U</sub>=√K<sub>q</sub></div>
+        <p>坡地、陡坎、悬崖取 k<sub>topo</sub>=1.4，其余取 2.2。迎风侧 p=max(0,1+x′/L<sub>u</sub>)，背风侧 p=max(0,1−x′/L<sub>d</sub>)。</p>
+        <h3>香港 2019</h3><div class="eq">ψ<sub>E</sub>=clip(H/L<sub>u</sub>,0,0.3)；　K<sub>q</sub>=[1+2ψ<sub>E</sub>p/(1+3.7I<sub>v,z</sub>)]²；　M<sub>U</sub>=√K<sub>q</sub></div>
+        <h3>EN 1991-1-4</h3><div class="eq">φ=H/L<sub>u</sub>；　φ&lt;0.05: M<sub>U</sub>=1；　0.05≤φ&lt;0.3: M<sub>U</sub>=1+2pφ；　φ≥0.3: M<sub>U</sub>=1+0.6p</div><p>自动位置系数还乘 exp(−z<sub>rel</sub>/L<sub>u</sub>)；K<sub>q</sub>=M<sub>U</sub>²。</p>
+        <h3>ASCE 7</h3><div class="eq">K<sub>1</sub>=k<sub>ratio</sub>min(H/L<sub>h</sub>,0.5)； K<sub>2</sub>=max[0,1−|x′|/(μL<sub>h</sub>)]； K<sub>3</sub>=exp(−γz<sub>rel</sub>/L<sub>h</sub>)</div><div class="eq">K<sub>q</sub>=(1+K<sub>1</sub>K<sub>2</sub>K<sub>3</sub>)²；　M<sub>U</sub>=√K<sub>q</sub></div><p>若 H/L<sub>h</sub>&gt;0.5，则程序令 L<sub>h</sub>=2H。γ、迎风 μ、背风 μ 随地形类型取默认值或使用界面输入。</p>
+        <h3>AIJ</h3><div class="eq">r=z<sub>rel</sub>/H−C<sub>3</sub>；　M<sub>U</sub>=(C<sub>1</sub>−1)(C<sub>2</sub>r+1)e<sup>−C₂r</sup>+1；　K<sub>q</sub>=M<sub>U</sub>²</div><p>默认 C<sub>1</sub>=1+min(0.6,2H/L<sub>u</sub>)p，C<sub>2</sub>=1，C<sub>3</sub>=0，并强制 M<sub>U</sub>≥1。</p>
+      </section>
+
+      <section id="spectrum"><span class="kicker">05 · SPECTRA</span><h2>普通随机风的风谱与频率离散</h2>
+        <div class="eq">f<sub>s</sub>=1/Δt； f<sub>Nyq</sub>=f<sub>s</sub>/2； f<sub>max</sub>=min(f<sub>user</sub>,0.9f<sub>Nyq</sub>)</div>
+        <div class="eq">N<sub>t</sub>=round(T/Δt)； M=2<sup>nextpow2(max(N<sub>t</sub>,1024))</sup>； N<sub>f</sub>=M/2</div>
+        <p>程序用 <code>linspace(0,fmax,Nf+1)</code> 后删除零频点，故 Δf=f<sub>2</sub>−f<sub>1</sub>。</p>
+        <table><thead><tr><th>谱模型</th><th>程序公式，单边谱 S<sub>u</sub>(f)</th></tr></thead><tbody>
+          <tr><td>Ma–Kaimal（默认）</td><td>n=fz/Ū； S<sub>u</sub>=u<sub>*</sub>²/f · [200n/(1+50n)<sup>5/3</sup>]</td></tr>
+          <tr><td>Legacy Kaimal</td><td>σ=I<sub>u</sub>Ū，L<sub>eff</sub>=g<sub>L</sub>L<sub>u</sub>；S<sub>u</sub>=g<sub>S</sub>4σ²(L<sub>eff</sub>/Ū)/(1+6fL<sub>eff</sub>/Ū)<sup>5/3</sup></td></tr>
+          <tr><td>von Kármán</td><td>S<sub>u</sub>=4σ²(L/Ū)/[1+70.8(fL/Ū)²]<sup>5/6</sup></td></tr>
+          <tr><td>自定义</td><td>对输入频率—谱值表插值，并施加最小谱值；缺省下限为 10<sup>−14</sup></td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="coherence"><span class="kicker">06 · COHERENCE AND SRM</span><h2>空间相干、互谱矩阵与时程合成</h2>
+        <h3>三维各向异性 Davenport 幅值相干</h3><div class="eq">Γ<sub>ij</sub>(f)=exp[−fD<sub>ij</sub>/Ū<sub>ij</sub>]=exp[−ωD<sub>ij</sub>/(2πŪ<sub>ij</sub>)]；　ω=2πf；　D<sub>ij</sub>=√[(C<sub>x</sub>Δx<sub>lat</sub>)²+(C<sub>y</sub>Δy<sub>long</sub>)²+(C<sub>z</sub>Δz<sub>rel</sub>)²]；　Ū<sub>ij</sub>=(Ū<sub>i</sub>+Ū<sub>j</sub>)/2</div><p>默认 C<sub>x</sub>=16（横向）、C<sub>y</sub>=8（顺风向）、C<sub>z</sub>=10（竖向）。Γ 是幅值相干；幅值平方相干为 Γ²，并且 Γ<sub>ij</sub>(0)=1。诊断计算保留角频率，绘图横轴换算为 Hz。</p>
+        <h3>Legacy 各向异性 Davenport 相干</h3><div class="eq">D<sub>ij</sub>=√[(Δx′/λ<sub>x</sub>)²+(Δy′/λ<sub>y</sub>)²+(Δz<sub>rel</sub>/λ<sub>z</sub>)²]；　Coh<sub>ij</sub>=exp[−αfD<sub>ij</sub>/Ū<sub>ij</sub>]</div>
+        <h3>谱表示法</h3><div class="eq">f<sub>k</sub>=k/T，Δf=1/T；　S<sub>ij</sub>(f<sub>k</sub>)=√[S<sub>i</sub>(f<sub>k</sub>)S<sub>j</sub>(f<sub>k</sub>)]·Γ<sub>ij</sub>(f<sub>k</sub>)</div>
+        <div class="eq">S(f<sub>k</sub>)=L<sub>k</sub>L<sub>k</sub><sup>H</sup>；　a<sub>k</sub>=√(2Δf)L<sub>k</sub>exp(iφ<sub>k</sub>)，φ<sub>k</sub>~U(0,2π)</div>
+        <div class="eq">u(t)=Σ<sub>k</sub>{Re(a<sub>k</sub>)cos(2πf<sub>k</sub>t)−Im(a<sub>k</sub>)sin(2πf<sub>k</sub>t)}；　u←u−mean(u)</div>
+        <p>程序先对原互谱矩阵执行 Cholesky 分解；失败时仅裁剪非正或过小特征值，并记录修正频率数、最小特征值和相对 Frobenius 修正量。</p>
+      </section>
+
+      <section id="pressure"><span class="kicker">07 · PRESSURE AND LOAD</span><h2>普通随机风的风压分解和施加荷载</h2>
+        <div class="eq">V(t)=Ū+u(t)</div><div class="eq">q̄=½ρŪ²；　q<sub>lin</sub>=ρŪu；　q<sub>total</sub>=½ρV|V|；　q<sub>Δ</sub>=q<sub>total</sub>−q̄</div>
+        <div class="eq">F⃗<sub>x</sub>(t)=q<sub>x</sub>(t)K⃗；　F<sub>x</sub>(t)=q<sub>x</sub>(t)K，　x∈{lin,Δ,total}</div>
+        <p>当前生产分支固定 <i>q</i><sub>applied</sub>=<i>q</i><sub>total</sub>，即施加“均值 + 全二次脉动”的总荷载。<code>Flin</code> 和 <code>Fdelta</code> 仅作为诊断输出，不改变 Abaqus 实际施加量。</p>
+      </section>
+
+      <section id="multistage"><span class="kicker">08 · MULTISTAGE TYPHOON</span><h2>五阶段台风风速、相干与荷载</h2>
+        <table><thead><tr><th>阶段</th><th>U<sub>m</sub> (m/s)</th><th>W<sub>m</sub> (m/s)</th><th>I<sub>u</sub>，Wang</th><th>I<sub>u</sub>，Qin 表</th></tr></thead><tbody><tr><td>FOVS</td><td>25</td><td>−2</td><td>0.105</td><td>0.105</td></tr><tr><td>FEWS</td><td>60</td><td>5</td><td>0.180</td><td>0.130</td></tr><tr><td>TES</td><td>12</td><td>−5</td><td>0.101</td><td>0.101</td></tr><tr><td>BEWS</td><td>55</td><td>5</td><td>0.150</td><td>0.100</td></tr><tr><td>BOVS</td><td>25</td><td>−2</td><td>0.121</td><td>0.121</td></tr></tbody></table>
+        <div class="eq">Ū(z)=U<sub>m</sub>　或　U<sub>m</sub>ln(z/z<sub>0</sub>)/ln(z<sub>ref</sub>/z<sub>0</sub>)</div>
+        <div class="eq">σ<sub>u</sub>=I<sub>u</sub>Ū；　σ<sub>v</sub>=r<sub>v</sub>σ<sub>u</sub>；　σ<sub>w</sub>=r<sub>w</sub>σ<sub>u</sub></div>
+        <p>令无量纲频率 ξ=fz/Ū，阶段谱写成 S<sub>u</sub>=σ<sub>u</sub>²G(ξ)/f：</p>
+        <table><thead><tr><th>阶段</th><th>G(ξ)</th></tr></thead><tbody><tr><td>FOVS</td><td>12.99ξ/(2.22+132.02ξ<sup>5/3</sup>)</td></tr><tr><td>FEWS</td><td>12.24ξ/(1.07+194.23ξ<sup>5/3</sup>)</td></tr><tr><td>TES</td><td>4ξ/(1+70.8ξ²)<sup>5/6</sup></td></tr><tr><td>BEWS</td><td>16.66ξ/(1.72+237.24ξ<sup>5/3</sup>)</td></tr><tr><td>BOVS</td><td>9.25ξ/(1.62+92.67ξ<sup>5/3</sup>)</td></tr></tbody></table>
+        <p>当前横风和竖向分量沿用相同阶段谱形，仅以各自 σ 缩放。设横风坐标差 Δy、竖向差 Δz：</p><div class="eq">D<sub>ij</sub>=√[(C<sub>y</sub>Δy)²+(C<sub>z</sub>Δz)²]；　Coh<sub>ij</sub>=exp[−fD<sub>ij</sub>/Ū<sub>ij</sub>]</div>
+        <p>三个分量使用不同随机种子、各自独立合成；程序没有设置 U–V、U–W 或 V–W 的交叉互谱。</p>
+        <div class="eq">n<sub>w</sub>=[sinθ,−cosθ,0]； n<sub>c</sub>=[cosθ,sinθ,0]； V⃗=(Ū+u)n<sub>w</sub>+vn<sub>c</sub>+(W̄+w)e<sub>z</sub></div>
+        <div class="eq">F⃗=½ρC<sub>d</sub>A<sub>proj</sub>ψ<sub>dir</sub>ψ<sub>load</sub>‖V⃗‖V⃗</div>
+      </section>
+
+      <section id="holland"><span class="kicker">09 · HOLLAND TRACK</span><h2>Holland 全过程台风</h2>
+        <p>台风路径可为直线路径或 CSV 插值路径。准平稳窗口采用步长 <i>T</i><sub>step</sub>=max(<i>T</i><sub>window</sub>−<i>T</i><sub>ramp</sub>,Δt)，窗口交叠区用半余弦权重拼接：</p><div class="eq">w(ξ)=½[1−cos(πξ)]；　x(t)=Σw<sub>r</sub>(t)x<sub>r</sub>(t)/Σw<sub>r</sub>(t)</div>
+        <h3>Holland 平均场</h3><div class="eq">R<sub>max</sub>[km]=51.6exp(−0.022v<sub>f,max</sub>[km/h]+0.028·lat)</div><div class="eq">B=max[1.881−0.006R<sub>max</sub>−0.013·lat,0.20]</div>
+        <div class="eq">f<sub>c</sub>=2Ωsin(lat)； χ=(R<sub>max</sub>/r)<sup>B</sup>； P=((p<sub>n</sub>−p<sub>c</sub>)B/ρ)χe<sup>−χ</sup></div>
+        <div class="eq">V<sub>g</sub>=max{√[P+(rf<sub>c</sub>/2)²]−rf<sub>c</sub>/2,0}；　V<sub>s</sub>=S<sub>surface</sub>V<sub>g</sub></div>
+        <p>切向风按顺时针/逆时针旋转径向单位向量；若启用平移风，则再叠加 (<i>v</i><sub>f,max</sub>/3.6)<i>n</i><sub>track</sub>，由合矢量求 10 m 平均风速和风向。半径下限为 1000 m。</p>
+        <h3>区域、谱和相干</h3><p>r≤0.5R<sub>max</sub> 为 ECR；0.5R<sub>max</sub>&lt;r≤1.5R<sub>max</sub> 按前后方分为 FEWR/BEWR；外部为 FOVR/BOVR。默认 I<sub>u</sub> 分别为 0.101、0.130、0.100、0.105、0.121；启用极端眼墙时 FEWR/BEWR 均取 0.150。</p>
+        <p>ECR 使用 Kaimal 谱 S<sub>u</sub>=4σ²(L/Ū)/[1+6fL/Ū]<sup>5/3</sup>；其余区域使用上一节对应的 Wang 阶段谱。横风谱按数值导数构造：</p><div class="eq">S<sub>v</sub>(f)=K<sub>m</sub>[S<sub>u</sub>(f)−f·dS<sub>u</sub>/df][σ<sub>v</sub>/(0.75σ<sub>u</sub>)]²</div>
+        <div class="eq">Coh<sub>ij</sub>=exp{−2f√[(C<sub>y</sub>Δy)²+(C<sub>z</sub>Δz)²]/(Ū<sub>i</sub>+Ū<sub>j</sub>)}</div>
+        <p>窗口内按谱表示法分别生成 U、V、W 脉动量，载荷仍采用三维公式 ½ρC<sub>d</sub>A‖V⃗‖V⃗。</p>
+      </section>
+
+      <section id="cfd"><span class="kicker">10 · CFD INPUT</span><h2>CFD 风速输入分支</h2>
+        <p>输入文件直接提供时间以及各点 Ux、Uy、Uz。该分支保留输入速度的非平稳性、非高斯性和三分量相关性，不重新施加平均剖面、经验风谱、地形放大或经验相干。</p>
+        <h3>杆件片段法向阻力</h3><div class="eq">V⃗<sub>⊥</sub>=V⃗−(V⃗·τ)τ；　F⃗=Σ<sub>e</sub>½ρC<sub>d,e</sub>A<sub>e</sub>ψ<sub>e</sub>‖V⃗<sub>⊥,e</sub>‖V⃗<sub>⊥,e</sub></div>
+        <h3>塔身规范等效模式</h3><div class="eq">ê(t)=V⃗/‖V⃗‖；　A<sub>windward</sub>(t)=ΣA<sub>e</sub>√[max(0,1−(ê·τ<sub>e</sub>)²)]</div><div class="eq">F⃗=½ρμ<sub>0</sub>(1+η<sub>lee</sub>)ψ<sub>load</sub>‖V⃗‖²A<sub>windward</sub>ê</div>
+        <p>“瞬时水平风向”模式用水平速度归一化并令 Fz=0；“瞬时三维风向”模式保留竖向分量。<i>F</i><sub>mean</sub>、<i>F</i><sub>lin</sub> 和 <i>F</i><sub>delta</sub> 是诊断分解，实际施加量始终为完整瞬时二次阻力。</p>
+      </section>
+
+      <section id="abaqus"><span class="kicker">11 · FINITE-ELEMENT MAPPING</span><h2>Abaqus 荷载映射</h2>
+        <ol><li>读取等效风点与三分量荷载时程，按 PointID 对齐时间列。</li><li>对每个非零方向建立 Tabular Amplitude；若设置起始渐入时间 T<sub>r</sub>，在 t&lt;T<sub>r</sub> 乘 0.5−0.5cos(πt/T<sub>r</sub>)。</li><li>把 Fx、Fy、Fz 分别以 CLOAD 施加到对应等效风点节点自由度 1、2、3。</li><li>普通随机风读取 <code>wind_Fvec_applied_timeseries</code>；台风分支读取其三分量 Fvec 文件；CFD 读取 CFD 专用 Fvec 文件。</li></ol>
+        <div class="note">谱、相干和压力诊断文件不直接进入有限元模型。Abaqus 的实际输入是最终三分量力时程。</div>
+      </section>
+
+      <section id="audit"><span class="kicker">12 · REVIEW CHECKLIST</span><h2>理论审核要点与输出契约</h2>
+        <table><thead><tr><th>审核对象</th><th>必须核对的程序输出</th><th>判定含义</th></tr></thead><tbody><tr><td>均值剖面与地形</td><td><code>wind_points_*.csv</code> 中 U_mean、U_flat、terrain_MU、terrain_Kq、z_rel</td><td>检查海拔与局部离地高度是否重复计入</td></tr><tr><td>目标谱</td><td>快速图和 metadata 中谱类型、参数</td><td>检查选定公式与界面工况是否一致</td></tr><tr><td>空间相干</td><td><code>coherence_model_summary.json</code></td><td>检查物理三维距离或各向异性距离的实际分支</td></tr><tr><td>样本统计</td><td><code>wind_validation_summary.json</code> 或台风 validation CSV</td><td>有限时长样本不会逐点严格等于目标统计量</td></tr><tr><td>实际施加荷载</td><td><code>wind_Fvec_applied_timeseries_*.txt</code></td><td>确认 Abaqus 使用的是总二次阻力，不是线性诊断量</td></tr></tbody></table>
+        <ul><li>普通随机风的相干函数是实值衰减函数，不含传播相位。</li><li>五阶段台风和 Holland 分支只在同一速度分量内部施加空间相干，三个速度分量之间没有交叉互谱。</li><li>CFD 分支不应再次叠加经验谱、经验相干或地形放大，除非另行建立明确的校准依据。</li><li>理论目标与单次有限时长模拟的 Welch 估计存在随机误差；应使用多个随机种子进行统计审核。</li></ul>
+        <p class="source">本文只陈述当前程序实际实现，不替代相关风工程规范的适用性审查。</p>
+      </section>
+      </details>
+    </main>
+  </div>
+  <footer>TLS WebUI 风场与风荷载模块 · 当前实现理论审查文档</footer>
+</body>
+</html>

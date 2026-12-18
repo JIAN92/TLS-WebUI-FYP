@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>地震激励模块</title>
+  <script>
+    const startupParameters = new URLSearchParams(window.location.search);
+    if (startupParameters.get("embedded") === "1") {
+      document.documentElement.classList.add("embedded");
+      const startupTheme = startupParameters.get("theme");
+      document.documentElement.dataset.theme = ["dark", "light", "white", "emerald"].includes(startupTheme) ? startupTheme : "dark";
+    }
+  </script>
+  <link rel="stylesheet" href="styles.css?v=20261002-coherency-layout">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark" aria-hidden="true">
+      <span class="brand-wave"></span>
+      <span class="brand-wave"></span>
+      <span class="brand-wave"></span>
+    </div>
+    <div class="brand-copy">
+      <h1 data-i18n="app.title">地震激励模块</h1>
+      <p data-i18n="app.subtitle">反应谱匹配 · 功率谱模拟 · 空间相干 · 层状场地</p>
+    </div>
+    <label class="language-control">
+      <span data-i18n="language.label">语言</span>
+      <select id="languageSelect" data-testid="language-select" aria-label="语言" data-i18n-aria="language.label">
+        <option value="zh-CN">简体中文</option>
+        <option value="zh-TW">繁體中文</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <div class="runtime-status" id="runtimeStatus">
+      <span class="status-dot checking"></span>
+      <span data-i18n="runtime.checking">检查 MATLAB</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="workspace-view active" data-view="workspace">
+      <aside class="parameter-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow" data-i18n="setup.kicker">计算设置</span>
+            <h2 data-i18n="setup.title">计算参数</h2>
+          </div>
+          <button class="text-button" id="resetButton" type="button" data-i18n="action.reset">恢复默认</button>
+        </div>
+
+        <div class="method-switch" role="tablist" aria-label="计算方法" data-i18n-aria="method.label">
+          <button class="method-button active" role="tab" aria-selected="true" data-mode="response" data-testid="mode-response">
+            <strong data-i18n="method.response">反应谱法</strong>
+            <span data-i18n="method.responseSub">目标谱迭代匹配</span>
+          </button>
+          <button class="method-button" role="tab" aria-selected="false" data-mode="psd" data-testid="mode-psd">
+            <strong data-i18n="method.psd">功率谱法</strong>
+            <span data-i18n="method.psdSub">基岩谱与场地传递</span>
+          </button>
+          <button class="method-button" role="tab" aria-selected="false" data-mode="imported" data-testid="mode-imported">
+            <strong data-i18n="method.imported">真实地震动记录</strong>
+            <span data-i18n="method.importedSub">实测记录与频谱分析</span>
+          </button>
+        </div>
+
+        <form id="parameterForm" novalidate>
+          <section class="form-section open" data-section="geometry">
+            <button class="section-title" type="button" aria-expanded="true">
+              <span><b>01</b> <span data-i18n="section.geometry">空间布置</span></span><i></i>
+            </button>
+            <div class="section-body">
+              <div class="field-grid field-wide">
+                <label class="field">
+                  <span data-i18n="field.geometryMode">场点来源</span>
+                  <select id="geometryMode">
+                    <option value="manual_distances" data-i18n="geometry.manual">手工填写相邻距离</option>
+                    <option value="tower_coordinates" data-i18n="geometry.towers">从当前塔位自动读取</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span><span data-i18n="field.propagationAzimuth">传播方向角</span> <em>°</em></span>
+                  <input id="propagationAzimuth" type="number" min="-360" max="360" step="1" value="0">
+                  <small data-i18n="field.propagationAzimuthHelp">从全局 X 轴逆时针量取</small>
+                </label>
+              </div>
+              <label class="field field-wide">
+                <span><span data-i18n="field.distances">相邻场点距离</span> <em>m</em></span>
+                <input id="distances" data-testid="distances" type="text" value="100, 100" inputmode="decimal" autocomplete="off">
+                <small id="distancesHelp" data-i18n="field.distancesHelp">逗号分隔；n 个距离定义 n+1 个共线场点</small>
+              </label>
+              <div class="field field-wide" id="towerCoordinateField" hidden>
+                <span data-i18n="field.towerCoordinates">当前塔位坐标</span>
+                <div class="subheading-row"><small id="towerCoordinatesSummary" data-i18n="geometry.notLoaded">尚未读取塔位</small><button class="mini-button" id="loadTowerCoordinates" type="button" data-i18n="action.loadTowers">读取当前塔位</button></div>
+                <div class="table-wrap"><table class="layer-table"><thead><tr><th data-i18n="geometry.pair">塔位对</th><th data-i18n="geometry.physical">实际间距 / m</th><th data-i18n="geometry.projection">投影距离 / m</th><th data-i18n="geometry.delay">相邻到达时差 / s</th></tr></thead><tbody id="geometryPairRows"></tbody></table></div>
+              </div>
+              <div class="geometry-strip">
+                <div class="geometry-line" id="geometryLine"></div>
+                <div class="geometry-meta"><strong id="siteCount">3</strong> <span data-i18n="unit.sites">个场点</span> <span id="totalDistance">总长 200 m</span></div>
+              </div>
+              <label class="field">
+                <span data-i18n="field.coherence">相干模型</span>
+                <select id="coherenceType">
+                  <option value="1" data-i18n="coherence.model1">强相干</option>
+                  <option value="2" data-i18n="coherence.model2">中相干</option>
+                  <option value="3" data-i18n="coherence.model3">弱相干</option>
+                  <option value="4" data-i18n="coherence.model4">仅行波</option>
+                  <option value="5" data-i18n="coherence.model5">一致激励</option>
+                </select>
+              </label>
+              <label class="field" id="waveVelocityField">
+                <span><span data-i18n="field.waveVelocity">表观波速 vapp</span> <em>m/s</em></span>
+                <input id="waveVelocity" type="number" min="0.001" max="1000000" step="1" value="500" inputmode="decimal">
+                <small data-i18n="field.waveVelocityHelp">用于强、中、弱相干及仅行波模型的传播时差与互谱相位</small>
+              </label>
+              <div class="field-grid field-wide">
+                <label class="field"><span data-i18n="field.componentMode">加载分量</span><select id="componentMode"><option value="1">X</option><option value="Y">Y</option><option value="Z">Z</option><option value="2">X / Y</option><option value="XZ">X / Z</option><option value="YZ">Y / Z</option><option value="3">X / Y / Z</option></select></label>
+                <label class="field"><span data-i18n="field.coordinateSystem">加载坐标系</span><select id="coordinateSystem"><option value="global" data-i18n="coordinate.global">全局坐标系</option><option value="tower_local" data-i18n="coordinate.tower">塔局部坐标系</option><option value="seismic_principal" data-i18n="coordinate.seismic">地震主轴坐标系</option></select><small data-i18n="coordinate.linked">在分析 INP 模块统一设置；与传播方向角相互独立。</small></label>
+                <label class="field"><span data-i18n="field.principalAzimuth">加载主轴方位角 / °</span><input id="principalAzimuth" type="number" min="-360" max="360" value="0" step="any"></label>
+                <label class="field" data-response-only><span data-i18n="field.ratioX">X/纵向比例</span><input id="ratioX" type="number" min="0.001" step="0.01" value="1"></label>
+                <label class="field" data-response-only><span data-i18n="field.ratioY">Y/横向比例</span><input id="ratioY" type="number" min="0.001" step="0.01" value="0.85"></label>
+                <label class="field" data-response-only><span data-i18n="field.ratioZ">Z/竖向比例</span><input id="ratioZ" type="number" min="0.001" step="0.01" value="0.65"></label>
+                <small class="field-wide" data-response-only data-i18n="response.ratioHelp">比例用于目标谱强度，不保证最终时程峰值比；功率谱法不再额外应用 XYZ 比例。</small>
+                <small class="field-wide" data-i18n="loading.automatic">模拟时程按场点与塔位自动分配，无需另设逐塔加载。真实记录需手工对应。</small>
+              </div>
+            </div>
+          </section>
+
+          <section class="form-section open" data-section="sampling">
+            <button class="section-title" type="button" aria-expanded="true">
+              <span><b>02</b> <span data-i18n="section.sampling">采样与频带</span></span><i></i>
+            </button>
+            <div class="section-body field-grid">
+              <label class="field">
+                <span><span data-i18n="field.duration">持续时间</span> <em>s</em></span>
+                <input id="duration" type="number" min="1" step="0.1" value="30">
+              </label>
+              <label class="field">
+                <span><span data-i18n="field.samplingRate">采样频率</span> <em>Hz</em></span>
+                <input id="fs" type="number" min="3" step="1" value="100">
+              </label>
+              <div class="sampling-summary field-wide">
+                <label class="field"><span data-i18n="field.baselineMode">加速度基线模式</span><select id="baselineMode"><option value="none" data-i18n="baseline.none">不修正</option><option value="zero_final_velocity" selected data-i18n="baseline.zeroV">末速度为零</option><option value="zero_final_velocity_and_target_displacement" data-i18n="baseline.targetD">末速度为零及目标位移</option><option value="preserve_permanent_displacement" data-i18n="baseline.preserve">保留原始永久位移</option></select></label>
+                <label class="field"><span data-i18n="field.targetDisplacement">目标末位移 (m)</span><input id="targetDisplacement" type="number" step="any" value="0"></label>
+                <label class="field"><span data-i18n="field.spectrumDefinition">加速度反应谱定义</span><select id="spectrumDefinition"><option value="pseudo_acceleration" data-i18n="spectrum.pseudo">伪加速度 PSA</option><option value="absolute_acceleration" data-i18n="spectrum.absolute">绝对加速度</option></select></label>
+                <label class="field"><span data-i18n="field.wavefieldMode">PSD 入射随机场模式</span><select id="wavefieldMode"><option value="coupled_incident" data-i18n="wavefield.coupled">耦合入射 SH / P-SV</option><option value="legacy_independent_marginals" data-i18n="wavefield.legacy">旧版独立边缘谱模型</option></select></label>
+                <p class="field" data-i18n="support.implementedScope">有限元支座假设：塔脚按分配时程运动，终端锚点固定。不是全支座一致输入；全支座地表/基岩传递模式尚未实现。</p>
+                <span><span data-i18n="metric.timePoints">时程点数</span> <strong id="pointEstimate">3001</strong></span>
+                <span><span data-i18n="metric.fftPoints">FFT 点数</span> <strong id="fftEstimate">4096</strong></span>
+                <span><span data-i18n="metric.frequencyResolution">频率分辨率</span> <strong id="dfEstimate">0.0244 Hz</strong></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="form-section open" id="methodSection" data-section="method">
+            <button class="section-title" type="button" aria-expanded="true">
+              <span><b>03</b> <span id="methodSectionName">目标反应谱</span></span><i></i>
+            </button>
+            <div class="section-body" id="methodFields"></div>
+          </section>
+        </form>
+
+        <section class="form-section open" data-section="records" id="recordSection" hidden>
+          <button class="section-title" type="button" aria-expanded="true"><span><b>01</b> <span data-i18n="section.realRecords">真实地震动记录</span></span><i></i></button>
+          <div class="section-body field-grid">
+            <div class="field field-wide"><span data-i18n="field.recordFiles">X/Y/Z 方向记录文件</span><div class="seismic-file-picker"><label class="seismic-file-picker-button" for="recordFiles" data-i18n="action.chooseFiles">选择文件</label><span id="recordFilesName" class="seismic-file-picker-name" data-i18n="state.noFilesSelected">未选择文件</span><input id="recordFiles" class="seismic-visually-hidden-file-input" type="file" accept=".csv,.txt,.at2" multiple></div><small data-i18n="field.recordFilesHelp">按 X、Y、Z 顺序选择 1–3 个 CSV、TXT 或 AT2 文件</small></div>
+            <label class="field"><span><span data-i18n="field.recordDt">无时间列时的 dt</span> <em>s</em></span><input id="recordDt" type="number" min="0.000001" step="0.001" value="0.01"></label>
+            <label class="field"><span data-i18n="field.recordUnit">输入加速度单位</span><select id="recordUnit"><option value="m/s2">m/s²</option><option value="g">g</option><option value="cm/s2">cm/s² / Gal</option></select></label>
+            <label class="field"><span data-i18n="field.recordScale">总比例系数</span><input id="recordScale" type="number" step="any" value="1"></label>
+            <label class="field"><span data-i18n="field.baselineCorrection">去均值基线修正</span><select id="recordBaseline"><option value="1" data-i18n="common.yes">是</option><option value="0" data-i18n="common.no">否</option></select></label>
+            <label class="field"><span data-i18n="field.recordDamping">反应谱阻尼比</span><input id="recordDamping" type="number" min="0.001" max="0.99" step="0.01" value="0.05"></label>
+            <button class="secondary-button field-wide" id="importRecords" type="button" data-i18n="action.importRecords">导入真实记录</button>
+          </div>
+        </section>
+
+        <div class="validation-box" id="validationBox" hidden>
+          <strong data-i18n="validation.title">参数校核未通过</strong>
+          <p id="validationMessage"></p>
+        </div>
+
+        <div class="run-dock">
+          <div class="run-context">
+            <span id="runMethodLabel">反应谱迭代匹配</span>
+            <small id="runCaseLabel">3 场点 · 30 s · 100 Hz</small>
+          </div>
+          <button class="primary-button" id="runButton" type="button" data-testid="run-button">
+            <span data-i18n="action.generate">生成地震动时程</span><i aria-hidden="true">→</i>
+          </button>
+        </div>
+      </aside>
+
+      <section class="analysis-panel" id="analysisPanel">
+        <div class="analysis-toolbar">
+          <div class="analysis-tabs" role="tablist" aria-label="分析内容" data-i18n-aria="analysis.label">
+            <button class="analysis-tab active" data-analysis-tab="preview" data-i18n="analysis.preview">输入预览</button>
+            <button class="analysis-tab" data-analysis-tab="result"><span data-i18n="analysis.results">计算结果</span> <span id="resultTabBadge" hidden>1</span></button>
+          </div>
+          <div class="toolbar-actions">
+            <button class="icon-button" id="refreshPreview" type="button" title="刷新预览" data-i18n-title="action.refresh">↻</button>
+          </div>
+        </div>
+
+        <div class="analysis-content active" data-analysis-content="preview">
+          <p id="recordPreview" class="method-note" hidden data-i18n="records.preview">导入实测记录后，显示加速度时程、所选阻尼比下的加速度反应谱和傅里叶幅值谱。不生成模拟时程或理论相干曲线。</p>
+          <div class="metric-row preview-metrics" data-simulation-preview>
+            <article class="metric-card"><span data-i18n="metric.siteCount">场点数量</span><strong id="metricSites">3</strong><small data-i18n="metric.spatialProcess">空间相关过程</small></article>
+            <article class="metric-card"><span data-i18n="metric.discretePoints">离散点数</span><strong id="metricPoints">3,001</strong><small id="metricNfft">NFFT 4,096</small></article>
+            <article class="metric-card"><span data-i18n="metric.effectiveBand">有效频带</span><strong id="metricBand">0.10–25.00</strong><small>Hz</small></article>
+          </div>
+
+          <div class="chart-grid" data-simulation-preview>
+            <article class="chart-card chart-card-wide" id="spectrumCard">
+              <header><div><span class="chart-kicker" data-i18n="chart.targetDefinition">目标定义</span><h3 id="spectrumTitle">目标反应谱</h3></div><div class="chart-header-actions"><span class="chart-unit" id="spectrumUnit">m/s²</span><button class="mini-button chart-export-button" type="button" data-export-canvas="spectrumChart" data-export-name="input_spectrum" data-i18n="action.exportPng">导出 PNG</button></div></header>
+              <div class="chart-wrap"><canvas id="spectrumChart"></canvas><div class="chart-empty" id="spectrumEmpty" hidden data-i18n="chart.ktAfterRun">KT 功率谱在完整计算后显示</div></div>
+              <div class="chart-legend" id="spectrumLegend"></div>
+            </article>
+            <article class="chart-card">
+              <header><div><span class="chart-kicker" data-i18n="chart.spatialVariability">空间变异性</span><h3 data-i18n="chart.coherency">相干损失函数</h3></div><div class="chart-header-actions"><span class="chart-unit">|γ<sub>1j</sub>(f)|</span><button class="mini-button chart-export-button" type="button" data-export-canvas="coherenceChart" data-export-name="input_coherence" data-i18n="action.exportPng">导出 PNG</button></div></header>
+              <div class="chart-wrap"><canvas id="coherenceChart"></canvas></div>
+              <div class="chart-legend" id="coherenceLegend"></div>
+            </article>
+          </div>
+
+          <article class="pipeline-card" data-simulation-preview>
+            <header><span class="chart-kicker" data-i18n="chart.algorithmPipeline">算法流程</span><h3 id="pipelineTitle">反应谱匹配计算链</h3></header>
+            <div class="pipeline" id="pipeline"></div>
+          </article>
+        </div>
+
+        <div class="analysis-content" data-analysis-content="result">
+          <p id="savedHistorySource" class="muted" hidden></p>
+          <p id="configurationNotice" class="method-note" hidden data-i18n="result.parametersChanged">参数已改变。下方仍是原已保存时程的结果；重新生成后才会更新。</p>
+          <p id="methodResultEmpty" class="method-note" hidden></p>
+          <div class="job-banner idle" id="jobBanner">
+            <div class="job-spinner" aria-hidden="true"></div>
+            <div><strong id="jobStatusTitle" data-i18n="job.idle">尚未提交计算</strong><p id="jobStatusMessage" data-i18n="job.idleMessage">完成参数校核后生成地震动时程。</p></div>
+            <a id="jobLogLink" href="#" target="_blank" hidden data-i18n="job.matlabLog">MATLAB 日志</a>
+          </div>
+          <div id="resultContent" hidden>
+            <div class="metric-row result-metrics" id="resultMetrics"></div>
+            <div class="result-filter-bar">
+              <section><strong data-i18n="result.visibleSites">展示场点</strong><div class="result-choice-list" id="resultSiteSelector"></div></section>
+              <section id="resultCoherenceControl"><strong data-i18n="result.visiblePairs">展示相干点对</strong><div class="result-choice-list" id="resultCoherenceSelector"></div></section>
+            </div>
+            <div class="chart-grid result-grid">
+              <article class="chart-card chart-card-wide">
+                <header><div><span class="chart-kicker" data-i18n="chart.timeHistory">时程</span><h3 id="resultTimeTitle" data-i18n="result.accelerationHistory">加速度时程</h3></div><div class="chart-header-actions"><select id="resultComponent" aria-label="结果分量" data-i18n-aria="result.component"></select><button class="mini-button chart-export-button" type="button" data-export-canvas="resultTimeChart" data-export-name="response_time_history" data-i18n="action.exportPng">导出 PNG</button></div></header>
+                <div class="chart-wrap tall"><canvas id="resultTimeChart"></canvas></div>
+                <div class="chart-legend" id="resultTimeLegend"></div>
+              </article>
+              <article class="chart-card scientific-figure-card">
+                <header><div><span class="chart-kicker" data-i18n="chart.spectralCheck">谱校核</span><h3 id="resultSpectrumTitle" data-i18n="result.spectrumMatch">谱匹配结果</h3></div><div class="chart-header-actions"><span class="chart-unit" data-i18n="chart.targetSimulated">目标 / 模拟</span><button class="mini-button chart-export-button" type="button" data-export-grid="resultSpectrumGrid" data-export-name="response_spectrum" data-i18n="action.exportPng">导出 PNG</button></div></header>
+                <div class="scientific-small-multiples" id="resultSpectrumGrid"></div>
+              </article>
+              <article class="chart-card scientific-figure-card" id="resultCoherenceCard">
+                <header><div><span class="chart-kicker" data-i18n="chart.spatialVariability">空间变异性</span><h3 data-i18n="result.coherenceCheck">相干性校核</h3></div><div class="chart-header-actions"><span class="chart-unit" data-i18n="chart.modelSimulated">理论 / 模拟</span><button class="mini-button chart-export-button" type="button" data-export-grid="resultCoherenceGrid" data-export-name="response_coherence" data-i18n="action.exportPng">导出 PNG</button></div></header>
+                <div class="scientific-small-multiples" id="resultCoherenceGrid"></div>
+              </article>
+              <article class="chart-card scientific-figure-card" id="resultFourierCard" hidden>
+                <header><h3 data-i18n="result.fourier">傅里叶幅值谱</h3><button class="mini-button chart-export-button" type="button" data-export-grid="resultFourierGrid" data-export-name="fourier_spectrum" data-i18n="action.exportPng">导出 PNG</button></header>
+                <div class="scientific-small-multiples" id="resultFourierGrid"></div>
+              </article>
+              <article class="chart-card scientific-figure-card" id="resultPsdCard" hidden>
+                <header><h3 data-i18n="result.estimatedPsd">时程功率谱密度</h3><button class="mini-button chart-export-button" type="button" data-export-grid="resultPsdGrid" data-export-name="time_history_psd" data-i18n="action.exportPng">导出 PNG</button></header>
+                <div class="scientific-small-multiples" id="resultPsdGrid"></div>
+              </article>
+              <article class="chart-card downloads-card">
+                <header><div><span class="chart-kicker" data-i18n="chart.dataExport">数据导出</span><h3 data-i18n="result.files">结果文件</h3></div><span class="audit-pill">CSV + MAT</span></header>
+                <div class="download-list" id="downloadList"></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="i18n.js?v=20261001-unified-5" defer></script>
+  <script src="app.js?v=20261002-language-consistency" defer></script>
+</body>
+</html>
